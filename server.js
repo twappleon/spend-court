@@ -619,6 +619,46 @@ app.get('/guide/:slug', (req, res) => {
 });
 app.get('/guide', (_req,res)=>res.redirect(301,'/guide/impulse-shopping'));
 
+// Chrome Web Store & Web App Privacy Policy (Bilingual ZH-TW / EN)
+app.get('/privacy', (req, res) => {
+  const origin = getSiteOrigin(req);
+  const url = `${origin}/privacy`;
+  res.type('text/html; charset=utf-8').send(`<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>隱私權政策 Privacy Policy｜消費法庭 Spend Court &amp; Chrome 擴充功能</title>
+  <meta name="description" content="消費法庭 Spend Court 網站與「衝動購物抑制器」Chrome 擴充功能之隱私權政策：個人薪資、冷凍庫與省錢紀錄 100% 僅存於本機，絕不上傳、不追蹤、不販售。" />
+  <link rel="canonical" href="${url}" />
+  ${buildRuntimeHeadExtras(true)}
+</head>
+<body style="max-width:740px;margin:0 auto;padding:24px;font-family:-apple-system,BlinkMacSystemFont,'Noto Sans TC',sans-serif;line-height:1.8;color:#18181B;background:#FFFBF2">
+  <nav style="margin-bottom:16px"><a href="${origin}/" style="color:#008F66;font-weight:800;text-decoration:none">← 返回消費法庭 Spend Court</a></nav>
+  <h1>🔒 隱私權政策（Privacy Policy）</h1>
+  <p><strong>適用範圍：</strong>消費法庭 Spend Court（<code>spend-court.cloud.run</code>）及官方 Chrome 擴充功能「衝動購物抑制器 · 消費法庭 Spend Court」（以下統稱本服務）。</p>
+  <h2>1. Chrome 擴充功能資料聲明（100% 本機處理）</h2>
+  <ul>
+    <li><strong>零資料收集與零上傳</strong>：你在外掛中輸入的月薪／日薪／時薪、單站暫停名單、購物冷凍庫商品與救回生命戰績，<strong>100% 僅儲存於你的 Chrome 本機與 Chrome 同步儲存空間（<code>chrome.storage</code>）</strong>，不會傳送至任何外部伺服器。</li>
+    <li><strong>不追蹤瀏覽紀錄</strong>：價格換算與結帳 5 秒冷靜盾完全在你的瀏覽器本機端執行，本外掛不會記錄、收集、上傳或販售你的瀏覽紀錄、購物車內容或個人身分資料。</li>
+    <li><strong>主動跳轉才離開本機</strong>：僅當你主動點擊「丟去消費法庭公審」或使用右鍵選單送審時，瀏覽器才會開啟消費法庭頁面並帶入該商品標題與價格由你確認後決定是否發布。</li>
+  </ul>
+  <h2>2. 權限用途說明（Chrome Web Store Limited Use）</h2>
+  <ul>
+    <li><code>storage</code>：於本機保存薪資換算設定、單站開關、冷凍庫清單與省錢戰績。</li>
+    <li><code>alarms</code> 與 <code>notifications</code>：於本機倒數冷凍庫時間，時間到時發出系統通知提醒你回頭確認是否仍要購買。</li>
+    <li><code>contextMenus</code>：提供右鍵選單，讓你將反白文字或價格快速送往消費法庭。</li>
+    <li><code>activeTab</code>：僅於你點擊工具列外掛圖示時讀取目前分頁網域，供你一鍵暫停／恢復該網站的工時標示。</li>
+  </ul>
+  <h2>3. 網頁版帳號與公開案件</h2>
+  <p>消費法庭網頁版僅於你主動選擇 Google 登入並提交公開購買審批單、留言或建立私密親友群時，將你主動送出的案件內容儲存於 Google Cloud Firestore；瀏覽廣場、計算生命工時與使用冷凍庫均免登入。</p>
+  <h2>4. English Summary (Chrome Web Store Policy)</h2>
+  <p>The <strong>Spend Court Impulse Shopping Inhibitor</strong> Chrome extension processes webpage prices locally on your device. Your salary settings, disabled-site list, cooling-off fridge items, and saved money statistics are stored strictly inside <code>chrome.storage</code> and are never collected, transmitted, shared, or sold to any third party. No browsing history is logged or sent to external servers.</p>
+  <p style="margin-top:24px;font-size:13px;color:#52525B">最後更新日期：2026 年 12 月 ｜ 聯絡與開源倉庫：<a href="https://github.com/twappleon/spend-court" rel="noopener noreferrer">github.com/twappleon/spend-court</a></p>
+</body>
+</html>`);
+});
+
 // Long-term immutable cache for Vite hashed assets
 app.use(
   '/assets',

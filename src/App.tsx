@@ -1330,6 +1330,9 @@ export const App: React.FC = () => {
                 <a href="/guide/impulse-shopping" className="hover:text-[#18181B] underline">
                   防衝動指南
                 </a>
+                <a href="/privacy" className="hover:text-[#18181B] underline">
+                  隱私權政策
+                </a>
                 <a href="/llms.txt" className="hover:text-[#18181B] underline">
                   AI 摘要 (llms.txt)
                 </a>

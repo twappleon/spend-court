@@ -864,12 +864,33 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
                     <Sparkles className="w-5 h-5 text-[#18181B]" />
                   </div>
                   <div className="min-w-0">
-                    <h3 className="text-sm font-black text-[#18181B]">
-                      消費法庭 · Chrome 衝動抑制外掛
-                    </h3>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <h3 className="text-sm font-black text-[#18181B]">
+                        消費法庭 · Chrome 衝動抑制外掛
+                      </h3>
+                      <span className="px-1.5 py-0.5 rounded bg-[#18181B] text-[#FFD43B] text-[9px] font-black">
+                        v2.0 完整版
+                      </span>
+                    </div>
                     <p className="text-[11px] font-medium text-[#52525B] mt-0.5 leading-relaxed">
-                      逛<strong>蝦皮、momo、PChome、博客來、Amazon 或任何購物網站</strong>時，自動在每個商品價格旁掛上「⏱️ 相當於上班 X 小時」，支援「並排顯示／直接把價格替換成工時」雙模式，還可一鍵丟進消費法庭公審！
+                      逛<strong>蝦皮、momo、PChome、博客來、Amazon</strong>時自動把價格換算成你的上班工時，附<strong>結帳 5 秒冷靜盾</strong>、<strong>冷凍庫 Chrome 到期通知</strong>與<strong>右鍵一鍵送公審</strong>！
                     </p>
+                  </div>
+                </div>
+
+                {/* v2.0 Feature Pills */}
+                <div className="grid grid-cols-2 gap-1.5 text-[11px] font-bold text-[#18181B]">
+                  <div className="rounded-xl bg-[#FFFBF2] border border-[#E5DAC2] px-2.5 py-1.5">
+                    ⏱️ 並排／取代雙模式（支援拆分標價）
+                  </div>
+                  <div className="rounded-xl bg-[#FFFBF2] border border-[#E5DAC2] px-2.5 py-1.5">
+                    ✋ 按「去結帳」前 5 秒冷靜盾
+                  </div>
+                  <div className="rounded-xl bg-[#FFFBF2] border border-[#E5DAC2] px-2.5 py-1.5">
+                    🧊 冷凍庫 24h/3天 Chrome 到期提醒
+                  </div>
+                  <div className="rounded-xl bg-[#FFFBF2] border border-[#E5DAC2] px-2.5 py-1.5">
+                    🖱️ 反白文字右鍵送公審＋單站暫停
                   </div>
                 </div>
 
@@ -890,20 +911,26 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
                 <a
                   href="/downloads/spend-court-pausebuy-extension.zip"
                   download="spend-court-pausebuy-extension.zip"
-                  onClick={() => trackEvent('download_chrome_extension')}
+                  onClick={() => trackEvent('download_chrome_extension', { version: '2.0.0' })}
                   className="w-full py-3 rounded-full bg-[#00A878] hover:bg-[#008F66] border-2 border-[#18181B] shadow-[3px_3px_0_#18181B] text-white text-xs font-black inline-flex items-center justify-center gap-2"
                 >
                   <Download className="w-4 h-4" />
-                  下載 Chrome 外掛壓縮包（Manifest V3 · 免費）
+                  下載 Chrome 外掛 v2.0（Manifest V3 · 免費）
                 </a>
 
                 <div className="rounded-xl bg-[#FFF8D6] border border-[#F5C423] p-3 text-[11px] text-[#451A03] space-y-1 leading-relaxed">
-                  <div className="font-black">30 秒載入 Chrome 步驟：</div>
+                  <div className="font-black">30 秒載入 Chrome（或直接上架 Chrome Web Store）：</div>
                   <ol className="list-decimal list-inside space-y-0.5 font-medium">
                     <li>下載並解壓縮 <code>spend-court-pausebuy-extension.zip</code></li>
                     <li>在 Chrome 網址列開啟 <code>chrome://extensions</code> 並打開右上角「開發人員模式」</li>
-                    <li>點擊「載入未封裝項目」選擇解壓縮後的資料夾即完成！（也可直接上傳 Chrome Web Store 審核上架）</li>
+                    <li>點擊「載入未封裝項目」選擇解壓縮後的資料夾即完成！壓縮包已符合 Web Store 標準圖示與權限規範，可直接上傳審核。</li>
                   </ol>
+                  <div className="pt-1 text-[10px] text-[#78350F]">
+                    🔒 100% 純本機運算零追蹤 ·{' '}
+                    <a href="/privacy" target="_blank" rel="noopener noreferrer" className="underline font-black">
+                      查看隱私權政策 →
+                    </a>
+                  </div>
                 </div>
               </div>
             </div>
