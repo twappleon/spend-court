@@ -3,6 +3,7 @@ import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   ArrowUp,
   Bell,
+  Clock,
   Download,
   ExternalLink,
   FilePlus2,
@@ -86,6 +87,19 @@ import { NotificationsModal } from './components/NotificationsModal';
 import { InstallPwaModal } from './components/InstallPwaModal';
 import { AbsurdArcadeModal } from './components/AbsurdArcadeModal';
 import { RequestDetailModal } from './components/RequestDetailModal';
+import { WorkTimeInhibitorModal } from './components/WorkTimeInhibitorModal';
+import {
+  formatWorkDuration,
+  loadFrozenItems,
+  loadSavedLifeItems,
+  loadWageProfile,
+  saveFrozenItems,
+  saveSavedLifeItems,
+  saveWageProfile,
+  type FrozenItem,
+  type SavedLifeItem,
+  type WageProfile,
+} from './services/workTimeService';
 
 type MainTab = 'plaza' | 'groups' | 'profile';
 type FeedFilter = 'all' | 'hot' | 'twist' | 'featured' | RequestCategory;
@@ -111,8 +125,12 @@ export const App: React.FC = () => {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [createForGroupId, setCreateForGroupId] = useState<string | undefined>(undefined);
   const [createInitialPrice, setCreateInitialPrice] = useState<number | undefined>(undefined);
+  const [createInitialTitle, setCreateInitialTitle] = useState<string | undefined>(undefined);
+  const [createInitialReason, setCreateInitialReason] = useState<string | undefined>(undefined);
+  const [createInitialCurrency, setCreateInitialCurrency] = useState<CurrencyCode | undefined>(undefined);
   const [showBlindReview, setShowBlindReview] = useState(false);
   const [showAbsurdArcade, setShowAbsurdArcade] = useState(false);
+  const [showWorkTimeModal, setShowWorkTimeModal] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showInstallModal, setShowInstallModal] = useState(false);
   const [detailRequestId, setDetailRequestId] = useState<string | null>(null);
@@ -120,6 +138,10 @@ export const App: React.FC = () => {
     request: ApprovalRequest;
     topRemark?: string;
   } | null>(null);
+
+  const [wageProfile, setWageProfile] = useState<WageProfile>(() => loadWageProfile());
+  const [frozenItems, setFrozenItems] = useState<FrozenItem[]>(() => loadFrozenItems());
+  const [savedLifeItems, setSavedLifeItems] = useState<SavedLifeItem[]>(() => loadSavedLifeItems());
 
   const [deferredInstallPrompt, setDeferredInstallPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
@@ -144,6 +166,21 @@ export const App: React.FC = () => {
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 2600);
+  };
+
+  const openCreateModalWith = (opts?: {
+    groupId?: string;
+    price?: number;
+    title?: string;
+    reason?: string;
+    currency?: CurrencyCode;
+  }) => {
+    setCreateForGroupId(opts?.groupId);
+    setCreateInitialPrice(opts?.price);
+    setCreateInitialTitle(opts?.title);
+    setCreateInitialReason(opts?.reason);
+    setCreateInitialCurrency(opts?.currency);
+    setShowCreateModal(true);
   };
 
   const openPublicDetail = useCallback((req: ApprovalRequest) => {
@@ -172,21 +209,39 @@ export const App: React.FC = () => {
     document.title = tabTitles[activeTab];
   }, [activeTab]);
 
-  // Handle PWA shortcut deep links (?action=create, ?action=blind, ?case=<id>)
+  // Handle PWA & Chrome Extension deep links (?action=create&title=&price=&currency=, ?action=blind, ?action=worktime, ?case=<id>)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const action = params.get('action');
     const caseId = params.get('case');
     if (action === 'create') {
+      const qTitle = params.get('title')?.trim().slice(0, 80) || undefined;
+      const qReason = params.get('reason')?.trim().slice(0, 400) || undefined;
+      const qPriceRaw = Number(params.get('price'));
+      const qPrice = Number.isFinite(qPriceRaw) && qPriceRaw > 0 ? qPriceRaw : undefined;
+      const qCurrRaw = params.get('currency')?.toUpperCase();
+      const validCurrs: CurrencyCode[] = ['TWD', 'HKD', 'CNY', 'USD', 'JPY'];
+      const qCurr = validCurrs.includes(qCurrRaw as CurrencyCode)
+        ? (qCurrRaw as CurrencyCode)
+        : undefined;
+      setCreateForGroupId(undefined);
+      setCreateInitialTitle(qTitle);
+      setCreateInitialPrice(qPrice);
+      setCreateInitialCurrency(qCurr);
+      setCreateInitialReason(qReason);
       setShowCreateModal(true);
     } else if (action === 'blind') {
       setShowBlindReview(true);
+    } else if (action === 'worktime') {
+      setShowWorkTimeModal(true);
     }
     if (caseId) {
       setDetailRequestId(caseId);
     }
     if (action) {
-      params.delete('action');
+      for (const k of ['action', 'title', 'price', 'currency', 'reason']) {
+        params.delete(k);
+      }
       const qs = params.toString();
       window.history.replaceState({}, '', qs ? `${window.location.pathname}?${qs}` : window.location.pathname);
     }
@@ -889,6 +944,40 @@ export const App: React.FC = () => {
                 </button>
               </div>
 
+              {/* PauseBuy-Style Work-Time Inhibitor Banner */}
+              <button
+                type="button"
+                onClick={() => setShowWorkTimeModal(true)}
+                className="w-full rounded-2xl bg-[#00A878] hover:bg-[#008F66] border-2 border-[#18181B] shadow-[4px_4px_0_#18181B] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none px-3.5 py-3 text-left flex items-center justify-between gap-2.5 transition-all cursor-pointer"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="w-9 h-9 rounded-xl bg-[#FFD43B] border-2 border-[#18181B] text-[#18181B] flex items-center justify-center shrink-0">
+                    <Clock className="w-5 h-5 stroke-[2.5]" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-sm font-black text-white flex items-center gap-1.5 flex-wrap">
+                      <span>⏱️ 衝動購物抑制器 · 生命工時機</span>
+                      <span className="px-1.5 py-0.5 rounded bg-[#18181B] text-[#FFD43B] text-[9px] font-black">
+                        附 Chrome 外掛
+                      </span>
+                    </div>
+                    <div className="text-[11px] font-bold text-[#E6FAF3] truncate mt-0.5">
+                      {savedLifeItems.length > 0
+                        ? `已救回 ${formatWorkDuration(
+                            savedLifeItems.reduce((acc, s) => acc + s.workMinutes, 0),
+                            wageProfile.hoursPerDay
+                          ).compact} 生命 · 冷凍庫 ${frozenItems.length} 件`
+                        : wageProfile.configured
+                        ? `已套用你的真實薪資到全站卡片 · 冷凍庫 ${frozenItems.length} 件`
+                        : '設你的月薪／時薪，把價格換算成賣命上班時數＋冷凍庫冷靜'}
+                    </div>
+                  </div>
+                </div>
+                <span className="px-2.5 py-1 rounded-full bg-white border-2 border-[#18181B] text-[#18181B] text-[11px] font-black shrink-0 whitespace-nowrap">
+                  開啟 →
+                </span>
+              </button>
+
               {/* Search Input */}
               <div className="relative">
                 <Search className="w-4 h-4 text-[#18181B] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -980,11 +1069,7 @@ export const App: React.FC = () => {
                   <div className="flex flex-wrap items-center justify-center gap-2.5">
                     <button
                       type="button"
-                      onClick={() => {
-                        setCreateForGroupId(undefined);
-                        setCreateInitialPrice(undefined);
-                        setShowCreateModal(true);
-                      }}
+                      onClick={() => openCreateModalWith()}
                       className="px-5 py-2.5 rounded-full bg-[#00A878] border-2 border-[#18181B] shadow-[2px_2px_0_#18181B] text-white text-xs font-black cursor-pointer"
                     >
                       提交第一張審批單
@@ -1008,6 +1093,7 @@ export const App: React.FC = () => {
                       key={req.id}
                       request={req}
                       displayCurrency={displayCurrency}
+                      wageProfile={wageProfile}
                       votes={votesByReq.get(req.id) ?? []}
                       userVote={myPublicVotesByReq.get(req.id)}
                       isWatching={watchedIds.has(req.id)}
@@ -1174,15 +1260,19 @@ export const App: React.FC = () => {
             </p>
             <button
               type="button"
-              onClick={() => {
-                setCreateForGroupId(undefined);
-                setCreateInitialPrice(undefined);
-                setShowCreateModal(true);
-              }}
+              onClick={() => openCreateModalWith()}
               className="w-full py-3 rounded-2xl bg-[#00A878] hover:bg-[#008F66] border-2 border-[#18181B] shadow-[3px_3px_0_#18181B] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none text-white text-xs font-black inline-flex items-center justify-center gap-2 cursor-pointer"
             >
               <FilePlus2 className="w-4 h-4" />
               提交購買審批單
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowWorkTimeModal(true)}
+              className="w-full py-2.5 rounded-2xl bg-[#18181B] hover:opacity-95 border-2 border-[#18181B] shadow-[2px_2px_0_#00A878] text-[#FFD43B] text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Clock className="w-4 h-4" />
+              生命工時抑制器 / Chrome 外掛
             </button>
             <button
               type="button"
@@ -1330,11 +1420,7 @@ export const App: React.FC = () => {
           {/* Bold Tactile Create FAB integrated beside the Pill Dock */}
           <button
             type="button"
-            onClick={() => {
-              setCreateForGroupId(undefined);
-              setCreateInitialPrice(undefined);
-              setShowCreateModal(true);
-            }}
+            onClick={() => openCreateModalWith()}
             className="w-14 h-14 rounded-full bg-[#FFD43B] hover:bg-[#F5C423] border-2 border-[#18181B] shadow-[4px_4px_0_#18181B] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none text-[#18181B] flex flex-col items-center justify-center shrink-0 cursor-pointer"
             title="提交購買審批單"
             aria-label="提交購買審批單"
@@ -1349,9 +1435,13 @@ export const App: React.FC = () => {
       {showCreateModal && (
         <CreateRequestModal
           defaultCurrency={displayCurrency}
+          wageProfile={wageProfile}
           groups={groups}
           initialGroupId={createForGroupId}
           initialPrice={createInitialPrice}
+          initialTitle={createInitialTitle}
+          initialReason={createInitialReason}
+          initialCurrency={createInitialCurrency}
           onClose={() => setShowCreateModal(false)}
           onSubmit={handleCreateRequest}
         />
@@ -1370,11 +1460,57 @@ export const App: React.FC = () => {
       {showAbsurdArcade && (
         <AbsurdArcadeModal
           onClose={() => setShowAbsurdArcade(false)}
-          onOpenCreateWithAmount={(price) => {
-            setCreateForGroupId(undefined);
-            setCreateInitialPrice(price);
-            setShowCreateModal(true);
+          onOpenCreateWithAmount={(price) => openCreateModalWith({ price })}
+        />
+      )}
+
+      {showWorkTimeModal && (
+        <WorkTimeInhibitorModal
+          wage={wageProfile}
+          frozenItems={frozenItems}
+          savedItems={savedLifeItems}
+          defaultCurrency={displayCurrency}
+          onUpdateWage={(next) => {
+            setWageProfile(next);
+            saveWageProfile(next);
           }}
+          onAddFrozen={(item) => {
+            setFrozenItems((prev) => {
+              const next = [item, ...prev];
+              saveFrozenItems(next);
+              return next;
+            });
+          }}
+          onRemoveFrozen={(id) => {
+            setFrozenItems((prev) => {
+              const next = prev.filter((x) => x.id !== id);
+              saveFrozenItems(next);
+              return next;
+            });
+          }}
+          onSkipAndSave={(item, fromFrozenId) => {
+            if (fromFrozenId) {
+              setFrozenItems((prev) => {
+                const next = prev.filter((x) => x.id !== fromFrozenId);
+                saveFrozenItems(next);
+                return next;
+              });
+            }
+            setSavedLifeItems((prev) => {
+              const next = [item, ...prev];
+              saveSavedLifeItems(next);
+              return next;
+            });
+          }}
+          onRemoveSaved={(id) => {
+            setSavedLifeItems((prev) => {
+              const next = prev.filter((x) => x.id !== id);
+              saveSavedLifeItems(next);
+              return next;
+            });
+          }}
+          onSendToCourt={(payload) => openCreateModalWith(payload)}
+          onClose={() => setShowWorkTimeModal(false)}
         />
       )}
 
@@ -1382,11 +1518,13 @@ export const App: React.FC = () => {
         <RequestDetailModal
           request={activeDetailRequest}
           displayCurrency={displayCurrency}
+          wageProfile={wageProfile}
           votes={votesByReq.get(activeDetailRequest.id) ?? []}
           userVote={myPublicVotesByReq.get(activeDetailRequest.id)}
           isWatching={watchedIds.has(activeDetailRequest.id)}
           isOwner={user?.uid === activeDetailRequest.ownerId}
           onClose={closeDetail}
+          onOpenWorkTime={() => setShowWorkTimeModal(true)}
           onVote={handleVote}
           onToggleWatch={handleToggleWatch}
           onOpenPoster={(r, topRemark) => setPosterTarget({ request: r, topRemark })}

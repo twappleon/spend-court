@@ -21,10 +21,12 @@ import {
   fromTwd,
   getVerdictStatus,
 } from '../utils/judgeEngine';
+import { computeWorkCost, type WageProfile } from '../services/workTimeService';
 
 interface RequestCardProps {
   request: ApprovalRequest;
   displayCurrency: CurrencyCode;
+  wageProfile?: WageProfile;
   votes: VoteRecord[];
   userVote?: VoteRecord;
   isWatching: boolean;
@@ -45,6 +47,7 @@ export function isSampleRequest(req: ApprovalRequest): boolean {
 export const RequestCard: React.FC<RequestCardProps> = ({
   request,
   displayCurrency,
+  wageProfile,
   votes,
   userVote,
   isWatching,
@@ -190,9 +193,17 @@ export const RequestCard: React.FC<RequestCardProps> = ({
           </div>
         </div>
 
-        <div className="mt-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#FFD43B]/45 border border-[#18181B]/20 text-[10px] text-[#18181B] font-bold">
-          <span>🧋</span>
-          <span className="line-clamp-1">{request.priceComparison}</span>
+        <div className="mt-2 flex items-center gap-1.5 flex-wrap">
+          <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#FFD43B]/45 border border-[#18181B]/20 text-[10px] text-[#18181B] font-bold">
+            <span>🧋</span>
+            <span className="line-clamp-1">{request.priceComparison}</span>
+          </div>
+          {wageProfile?.configured && (
+            <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#18181B] text-[#FFD43B] text-[10px] font-black tabular-nums">
+              <span>⏱️</span>
+              <span>你要上班 {computeWorkCost(request.priceTwd, wageProfile).compactLabel}</span>
+            </div>
+          )}
         </div>
 
         <p className="mt-2 text-[13px] text-[#27272A] font-medium leading-relaxed line-clamp-3 break-words">

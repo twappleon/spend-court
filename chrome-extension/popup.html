@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+  <head>
+    <meta charset="UTF-8" />
+    <title>衝動購物抑制器 · 消費法庭</title>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        width: 320px;
+        margin: 0;
+        padding: 14px;
+        background: #FFFBF2;
+        color: #18181B;
+        font-family: -apple-system, BlinkMacSystemFont, "Noto Sans TC", "PingFang TC", sans-serif;
+      }
+      .header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        background: #FFD43B;
+        border: 2px solid #18181B;
+        border-radius: 14px;
+        padding: 10px 12px;
+        box-shadow: 3px 3px 0 #18181B;
+        margin-bottom: 12px;
+      }
+      .header h1 {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 900;
+      }
+      .header small {
+        display: block;
+        font-size: 10px;
+        font-weight: 700;
+        color: #451A03;
+      }
+      .card {
+        background: #FFFFFF;
+        border: 2px solid #18181B;
+        border-radius: 14px;
+        padding: 12px;
+        box-shadow: 3px 3px 0 #18181B;
+        margin-bottom: 10px;
+      }
+      label {
+        display: block;
+        font-size: 11px;
+        font-weight: 900;
+        margin-bottom: 4px;
+      }
+      .row {
+        display: flex;
+        gap: 6px;
+        margin-bottom: 8px;
+      }
+      select, input[type="number"] {
+        width: 100%;
+        min-width: 0;
+        padding: 7px 8px;
+        border-radius: 10px;
+        border: 2px solid #18181B;
+        background: #FFFBF2;
+        font-size: 12px;
+        font-weight: 800;
+      }
+      .toggle-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 12px;
+        font-weight: 900;
+        margin-bottom: 8px;
+      }
+      .stats {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+        background: #18181B;
+        color: #FFFFFF;
+        border-radius: 12px;
+        padding: 10px;
+        text-align: center;
+        margin-bottom: 10px;
+      }
+      .stats small {
+        display: block;
+        font-size: 10px;
+        opacity: 0.8;
+      }
+      .stats strong {
+        font-size: 15px;
+        color: #FFD43B;
+      }
+      .btn {
+        width: 100%;
+        padding: 9px;
+        border-radius: 999px;
+        border: 2px solid #18181B;
+        box-shadow: 2px 2px 0 #18181B;
+        font-size: 12px;
+        font-weight: 900;
+        cursor: pointer;
+        text-decoration: none;
+        display: inline-block;
+        text-align: center;
+      }
+      .btn-primary { background: #00A878; color: #FFFFFF; margin-bottom: 8px; }
+      .btn-link { background: #FFFFFF; color: #18181B; }
+      #status {
+        text-align: center;
+        font-size: 11px;
+        font-weight: 900;
+        color: #008F66;
+        min-height: 16px;
+        margin-bottom: 6px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="header">
+      <div>
+        <h1>⚖️ 衝動購物抑制器</h1>
+        <small>消費法庭 Spend Court 外掛</small>
+      </div>
+      <input type="checkbox" id="enabled" aria-label="啟用抑制器" />
+    </div>
+
+    <div class="stats">
+      <div>
+        <small>累計忍住省下</small>
+        <strong id="savedTwd">NT$0</strong>
+      </div>
+      <div>
+        <small>累計救回生命</small>
+        <strong id="savedTime">0 分鐘</strong>
+      </div>
+    </div>
+
+    <div class="card">
+      <label>薪資計算方式</label>
+      <div class="row">
+        <select id="wageMode">
+          <option value="monthly">月薪</option>
+          <option value="daily">日薪</option>
+          <option value="hourly">時薪</option>
+        </select>
+        <select id="wageCurrency">
+          <option value="TWD">台幣 NT$</option>
+          <option value="HKD">港幣 HK$</option>
+          <option value="CNY">人民幣 ¥</option>
+          <option value="USD">美金 US$</option>
+          <option value="JPY">日圓 JP¥</option>
+        </select>
+      </div>
+
+      <label>薪資金額（純本機儲存，絕不上傳）</label>
+      <div class="row">
+        <input type="number" id="wageAmount" min="1" value="42000" />
+      </div>
+
+      <div class="row">
+        <div style="flex:1">
+          <label>每日工時</label>
+          <input type="number" id="hoursPerDay" min="1" max="16" value="8" />
+        </div>
+        <div style="flex:1">
+          <label>每月工作天</label>
+          <input type="number" id="daysPerMonth" min="1" max="31" value="22" />
+        </div>
+      </div>
+
+      <label>購物網站顯示模式</label>
+      <select id="displayMode">
+        <option value="append">在價格旁附加「⏱️ 上班工時」</option>
+        <option value="replace">直接把價格替換成「⏱️ 上班工時」</option>
+      </select>
+    </div>
+
+    <div id="status"></div>
+    <button type="button" id="saveBtn" class="btn btn-primary">儲存設定並重新整理頁面生效</button>
+    <a href="https://spend-court.cloud.run/?action=worktime" target="_blank" rel="noopener noreferrer" class="btn btn-link">
+      🏛️ 開啟消費法庭廣場 / 購物冷凍庫 →
+    </a>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

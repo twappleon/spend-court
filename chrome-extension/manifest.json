@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "衝動購物抑制器 · 消費法庭 Spend Court",
+  "short_name": "Spend Court 抑制器",
+  "version": "1.0.0",
+  "description": "把蝦皮、momo、PChome、Amazon 等購物網站價格即時換算成你的「賣命上班工時」，支援並排／取代雙模式，還能一鍵丟去消費法庭公審！",
+  "permissions": ["storage"],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "消費法庭 · 衝動購物抑制器",
+    "default_icon": {
+      "32": "icons/icon-32.png",
+      "128": "icons/icon-192.png"
+    }
+  },
+  "icons": {
+    "32": "icons/icon-32.png",
+    "128": "icons/icon-192.png"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://*/*", "http://*/*"],
+      "exclude_matches": [
+        "https://spend-court.cloud.run/*",
+        "http://localhost/*"
+      ],
+      "js": ["content.js"],
+      "css": ["content.css"],
+      "run_at": "document_idle"
+    }
+  ]
+}

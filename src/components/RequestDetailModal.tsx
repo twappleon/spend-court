@@ -29,16 +29,19 @@ import {
 } from '../utils/judgeEngine';
 import { isSampleRequest } from './RequestCard';
 import { MoonBlockModal } from './MoonBlockModal';
+import { computeWorkCost, type WageProfile } from '../services/workTimeService';
 
 interface RequestDetailModalProps {
   request: ApprovalRequest;
   displayCurrency: CurrencyCode;
+  wageProfile?: WageProfile;
   votes: VoteRecord[];
   userVote?: VoteRecord;
   isWatching: boolean;
   isOwner: boolean;
   isPrivateGroup?: boolean;
   onClose: () => void;
+  onOpenWorkTime?: () => void;
   onVote: (request: ApprovalRequest, decision: VoteDecision, comment: string) => Promise<void>;
   onToggleWatch?: (request: ApprovalRequest) => Promise<void>;
   onOpenPoster: (request: ApprovalRequest, topRemark?: string) => void;
@@ -71,12 +74,14 @@ function computeBaseReactions(req: ApprovalRequest): Record<ReactionId, number> 
 export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
   request,
   displayCurrency,
+  wageProfile,
   votes,
   userVote,
   isWatching,
   isOwner,
   isPrivateGroup = false,
   onClose,
+  onOpenWorkTime,
   onVote,
   onToggleWatch,
   onOpenPoster,
@@ -275,9 +280,33 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
               </button>
             </div>
 
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#FFD43B]/45 border border-[#18181B]/25 text-xs text-[#18181B] font-bold">
-              <span>🧋</span>
-              <span>{request.priceComparison}</span>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#FFD43B]/45 border border-[#18181B]/25 text-xs text-[#18181B] font-bold">
+                <span>🧋</span>
+                <span>{request.priceComparison}</span>
+              </div>
+              {wageProfile?.configured ? (
+                <button
+                  type="button"
+                  onClick={() => onOpenWorkTime?.()}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#18181B] text-[#FFD43B] text-xs font-black tabular-nums cursor-pointer"
+                  title="點此調整你的個人薪資設定"
+                >
+                  <span>⏱️</span>
+                  <span>
+                    換你要上班 {computeWorkCost(request.priceTwd, wageProfile).fullLabel}
+                  </span>
+                </button>
+              ) : onOpenWorkTime ? (
+                <button
+                  type="button"
+                  onClick={onOpenWorkTime}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#E6FAF3] border border-[#18181B] text-[#006B4C] text-xs font-black cursor-pointer hover:bg-[#FFD43B] hover:text-[#18181B]"
+                >
+                  <span>⏱️</span>
+                  <span>換算我要上班多久？</span>
+                </button>
+              ) : null}
             </div>
 
             <div className="pt-2.5 border-t-2 border-dashed border-[#E5DAC2] flex items-start gap-2 text-sm leading-relaxed min-w-0">

@@ -8,12 +8,17 @@ import {
   generateSassyPreliminaryVerdict,
   toTwd,
 } from '../utils/judgeEngine';
+import { computeWorkCost, type WageProfile } from '../services/workTimeService';
 
 interface CreateRequestModalProps {
   defaultCurrency: CurrencyCode;
+  wageProfile?: WageProfile;
   groups: ApprovalGroup[];
   initialGroupId?: string;
   initialPrice?: number;
+  initialTitle?: string;
+  initialReason?: string;
+  initialCurrency?: CurrencyCode;
   onClose: () => void;
   onSubmit: (data: {
     title: string;
@@ -35,17 +40,21 @@ const DURATION_OPTIONS = [
 
 export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
   defaultCurrency,
+  wageProfile,
   groups,
   initialGroupId,
   initialPrice,
+  initialTitle,
+  initialReason,
+  initialCurrency,
   onClose,
   onSubmit,
 }) => {
-  const [title, setTitle] = useState('');
+  const [title, setTitle] = useState(initialTitle ?? '');
   const [priceInput, setPriceInput] = useState(initialPrice ? String(initialPrice) : '');
-  const [currency, setCurrency] = useState<CurrencyCode>(defaultCurrency);
+  const [currency, setCurrency] = useState<CurrencyCode>(initialCurrency ?? defaultCurrency);
   const [category, setCategory] = useState<RequestCategory>('tiny_absurd');
-  const [reason, setReason] = useState('');
+  const [reason, setReason] = useState(initialReason ?? '');
   const [durationHours, setDurationHours] = useState(6);
   const [targetGroupId, setTargetGroupId] = useState(initialGroupId ?? '');
   const [submitting, setSubmitting] = useState(false);
@@ -58,14 +67,15 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
     if (!validPrice) return null;
     const priceTwd = toTwd(numericPrice, currency);
     const comparison = buildPriceComparison(priceTwd);
+    const workCost = wageProfile?.configured ? computeWorkCost(priceTwd, wageProfile) : null;
     const { aiVerdict } = generateSassyPreliminaryVerdict(
       title || '這件商品',
       priceTwd,
       reason,
       category
     );
-    return { priceTwd, comparison, aiVerdict };
-  }, [validPrice, numericPrice, currency, title, reason, category]);
+    return { priceTwd, comparison, workCost, aiVerdict };
+  }, [validPrice, numericPrice, currency, title, reason, category, wageProfile]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -183,9 +193,14 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
             </div>
           </div>
 
-          {/* Live Price Comparison + Sassy Preview */}
+          {/* Live Price Comparison + Work Time + Sassy Preview */}
           {livePreview && (
             <div className="rounded-2xl bg-[#FFF8D6] border-2 border-[#18181B] shadow-[2px_2px_0_#18181B] p-3.5 space-y-2">
+              {livePreview.workCost && (
+                <div className="rounded-xl bg-[#18181B] text-[#FFD43B] px-3 py-1.5 text-xs font-black tabular-nums">
+                  ⏱️ 你的生命代價：要賣命上班 {livePreview.workCost.fullLabel}（本月工時 {livePreview.workCost.pctOfMonth}%）
+                </div>
+              )}
               <div className="text-xs font-black text-[#18181B]">
                 🧋 物價換算：{livePreview.comparison}
               </div>
