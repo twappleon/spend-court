@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GoogleAuth } from 'google-auth-library';
 import { seedComedyPackIfNeeded } from './seedComedyPack.js';
+import { GUIDES } from './guides.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -401,6 +402,10 @@ app.get('/llms.txt', (req, res) => {
 - [快速發起購物審批單](${origin}/?action=create): 填寫商品、金額、幣別與購買理由，即時查看珍奶物價換算與毒舌預告
 - [極速盲審滑卡模式](${origin}/?action=blind): 左滑冷靜駁回、右滑准予購買的快速審案體驗
 - [完整 AI 知識庫與即時案件](${origin}/llms-full.txt): 包含所有功能規格、FAQ 與最新公開開庭案件
+- [衝動消費怎麼辦](${origin}/guide/impulse-shopping)
+- [買不買投票](${origin}/guide/buy-or-not-vote)
+- [省錢方法](${origin}/guide/save-money-tips)
+- [錢包判官台灣版](${origin}/guide/wallet-judge-taiwan)
 - [動態網站地圖](${origin}/sitemap.xml): 包含首頁與所有公開案件連結
 
 ## Quick Facts
@@ -523,6 +528,7 @@ app.get('/sitemap.xml', async (req, res) => {
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
+${GUIDES.map((g)=>`  <url><loc>${escapeHtml(origin)}/guide/${g.slug}</loc><lastmod>${today}</lastmod><changefreq>weekly</changefreq><priority>0.9</priority></url>`).join('\n')}
 ${caseUrls}
 </urlset>
 `);
@@ -540,6 +546,23 @@ app.get('/manifest.webmanifest', (_req, res) => {
   res.setHeader('Cache-Control', 'no-cache');
   res.sendFile(path.join(distDir, 'manifest.webmanifest'));
 });
+
+
+// SEO/GEO long-tail guide pages (server-rendered, indexable)
+app.get('/guide/:slug', (req, res) => {
+  const g = GUIDES.find((x) => x.slug === req.params.slug);
+  if (!g) return res.status(404).send('Not found');
+  const origin = getSiteOrigin(req);
+  const url = `${origin}/guide/${g.slug}`;
+  const ld = {'@context':'https://schema.org','@graph':[
+    {'@type':'Article',headline:g.title,description:g.desc,inLanguage:'zh-Hant-TW',mainEntityOfPage:url,author:{'@type':'Organization',name:'消費法庭 Spend Court'},publisher:{'@type':'Organization',name:'消費法庭 Spend Court'}},
+    {'@type':'FAQPage',mainEntity:g.faq.map(([q,a])=>({'@type':'Question',name:q,acceptedAnswer:{'@type':'Answer',text:a}}))},
+    {'@type':'BreadcrumbList',itemListElement:[{'@type':'ListItem',position:1,name:'消費法庭',item:origin+'/'},{'@type':'ListItem',position:2,name:g.h1,item:url}]}
+  ]};
+  const others = GUIDES.filter((x)=>x.slug!==g.slug).map((x)=>`<li><a href="${origin}/guide/${x.slug}">${escapeHtml(x.title)}</a></li>`).join('');
+  res.type('text/html; charset=utf-8').send(`<!doctype html><html lang="zh-Hant-TW"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(g.title)}｜消費法庭 Spend Court</title><meta name="description" content="${escapeHtml(g.desc)}"><link rel="canonical" href="${url}"><meta property="og:type" content="article"><meta property="og:title" content="${escapeHtml(g.title)}"><meta property="og:description" content="${escapeHtml(g.desc)}"><meta property="og:url" content="${url}"><meta property="og:image" content="${origin}/og-cover.png"><script type="application/ld+json">${safeJsonLd(ld)}</script></head><body style="max-width:720px;margin:0 auto;padding:24px;font-family:sans-serif;line-height:1.8;color:#18181B"><nav><a href="${origin}/">← 消費法庭 Spend Court</a></nav><h1>${escapeHtml(g.h1)}</h1>${g.body.map(([h,t])=>`<h2>${escapeHtml(h)}</h2><p>${escapeHtml(t)}</p>`).join('')}<p><a href="${origin}/?action=create"><strong>免費開庭：把想買的丟上來投票 →</strong></a></p><h2>常見問題</h2><dl>${g.faq.map(([q,a])=>`<dt><strong>${escapeHtml(q)}</strong></dt><dd>${escapeHtml(a)}</dd>`).join('')}</dl><h2>延伸閱讀</h2><ul>${others}</ul></body></html>`);
+});
+app.get('/guide', (_req,res)=>res.redirect(301,'/guide/impulse-shopping'));
 
 // Long-term immutable cache for Vite hashed assets
 app.use(
