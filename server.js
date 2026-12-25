@@ -555,12 +555,37 @@ app.get('/manifest.webmanifest', (_req, res) => {
 });
 
 
+function buildRuntimeMonetizeConfig() {
+  const out = {};
+  const map = {
+    defaultAffiliatePrefix: process.env.AFFILIATE_DEFAULT_PREFIX,
+    shopeePrefix: process.env.AFFILIATE_SHOPEE_PREFIX,
+    momoPrefix: process.env.AFFILIATE_MOMO_PREFIX,
+    pchomePrefix: process.env.AFFILIATE_PCHOME_PREFIX,
+    biggoPrefix: process.env.AFFILIATE_BIGGO_PREFIX,
+    tipJarUrl: process.env.MONETIZE_TIP_URL,
+    tipJarLabel: process.env.MONETIZE_TIP_LABEL,
+    investGuideUrl: process.env.MONETIZE_INVEST_URL,
+    investGuideLabel: process.env.MONETIZE_INVEST_LABEL,
+    lineStickerStoreUrl: process.env.MONETIZE_LINE_STICKER_URL,
+  };
+  for (const [k, v] of Object.entries(map)) {
+    const clean = (v || '').trim();
+    if (clean) out[k] = clean;
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
 function buildRuntimeHeadExtras(includeGtagScript = false) {
   const parts = [];
   const gsc = (process.env.GSC_VERIFICATION || '').trim();
   const gaId = (process.env.GA_MEASUREMENT_ID || firebaseCfg.measurementId || '').trim();
+  const monetizeCfg = buildRuntimeMonetizeConfig();
   if (gsc) {
     parts.push(`<meta name="google-site-verification" content="${escapeHtml(gsc)}" />`);
+  }
+  if (monetizeCfg) {
+    parts.push(`<script>window.__SPEND_COURT_MONETIZE__=${safeJsonLd(monetizeCfg)};</script>`);
   }
   if (gaId) {
     parts.push(`<script>window.__SPEND_COURT_GA_ID__=${JSON.stringify(gaId)};</script>`);
@@ -579,13 +604,18 @@ app.get('/guide/:slug', (req, res) => {
   if (!g) return res.status(404).send('Not found');
   const origin = getSiteOrigin(req);
   const url = `${origin}/guide/${g.slug}`;
+  const stickerUrl =
+    (process.env.MONETIZE_LINE_STICKER_URL ||
+      'https://store.line.me/stickershop/product/37923366/zh-Hant') +
+    '?utm_source=spend_court&utm_medium=seo_guide&utm_campaign=bobo_offwork&utm_content=' +
+    encodeURIComponent(g.slug);
   const ld = {'@context':'https://schema.org','@graph':[
     {'@type':'Article',headline:g.title,description:g.desc,inLanguage:'zh-Hant-TW',mainEntityOfPage:url,author:{'@type':'Organization',name:'消費法庭 Spend Court'},publisher:{'@type':'Organization',name:'消費法庭 Spend Court'}},
     {'@type':'FAQPage',mainEntity:g.faq.map(([q,a])=>({'@type':'Question',name:q,acceptedAnswer:{'@type':'Answer',text:a}}))},
     {'@type':'BreadcrumbList',itemListElement:[{'@type':'ListItem',position:1,name:'消費法庭',item:origin+'/'},{'@type':'ListItem',position:2,name:g.h1,item:url}]}
   ]};
   const others = GUIDES.filter((x)=>x.slug!==g.slug).map((x)=>`<li><a href="${origin}/guide/${x.slug}">${escapeHtml(x.title)}</a></li>`).join('');
-  res.type('text/html; charset=utf-8').send(`<!doctype html><html lang="zh-Hant-TW"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(g.title)}｜消費法庭 Spend Court</title><meta name="description" content="${escapeHtml(g.desc)}"><link rel="canonical" href="${url}"><meta property="og:type" content="article"><meta property="og:title" content="${escapeHtml(g.title)}"><meta property="og:description" content="${escapeHtml(g.desc)}"><meta property="og:url" content="${url}"><meta property="og:image" content="${origin}/og-cover.png">${buildRuntimeHeadExtras(true)}<script type="application/ld+json">${safeJsonLd(ld)}</script></head><body style="max-width:720px;margin:0 auto;padding:24px;font-family:sans-serif;line-height:1.8;color:#18181B"><nav><a href="${origin}/">← 消費法庭 Spend Court</a></nav><h1>${escapeHtml(g.h1)}</h1>${g.body.map(([h,t])=>`<h2>${escapeHtml(h)}</h2><p>${escapeHtml(t)}</p>`).join('')}<p><a href="${origin}/?action=create"><strong>免費開庭：把想買的丟上來投票 →</strong></a> ｜ <a href="${origin}/?action=worktime"><strong>算算這東西要上班幾小時 →</strong></a></p><h2>常見問題</h2><dl>${g.faq.map(([q,a])=>`<dt><strong>${escapeHtml(q)}</strong></dt><dd>${escapeHtml(a)}</dd>`).join('')}</dl><h2>延伸閱讀</h2><ul>${others}<li><a href="https://regretradar.org/" rel="noopener">避雷島 RegretRadar：買前先看消費、轉職、租房真實後悔結局與後悔指數 →</a></li></ul></body></html>`);
+  res.type('text/html; charset=utf-8').send(`<!doctype html><html lang="zh-Hant-TW"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(g.title)}｜消費法庭 Spend Court</title><meta name="description" content="${escapeHtml(g.desc)}"><link rel="canonical" href="${url}"><meta property="og:type" content="article"><meta property="og:title" content="${escapeHtml(g.title)}"><meta property="og:description" content="${escapeHtml(g.desc)}"><meta property="og:url" content="${url}"><meta property="og:image" content="${origin}/og-cover.png">${buildRuntimeHeadExtras(true)}<script type="application/ld+json">${safeJsonLd(ld)}</script></head><body style="max-width:720px;margin:0 auto;padding:24px;font-family:sans-serif;line-height:1.8;color:#18181B"><nav><a href="${origin}/">← 消費法庭 Spend Court</a></nav><h1>${escapeHtml(g.h1)}</h1>${g.body.map(([h,t])=>`<h2>${escapeHtml(h)}</h2><p>${escapeHtml(t)}</p>`).join('')}<p><a href="${origin}/?action=create"><strong>免費開庭：把想買的丟上來投票 →</strong></a> ｜ <a href="${origin}/?action=worktime"><strong>算算這東西要上班幾小時 →</strong></a></p><h2>常見問題</h2><dl>${g.faq.map(([q,a])=>`<dt><strong>${escapeHtml(q)}</strong></dt><dd>${escapeHtml(a)}</dd>`).join('')}</dl><h2>延伸閱讀與同作者作品</h2><ul>${others}<li><a href="https://regretradar.org/?utm_source=spend_court&utm_medium=seo_guide&utm_content=${encodeURIComponent(g.slug)}" rel="noopener">避雷島 RegretRadar：買前先看消費、轉職、租房真實後悔結局與後悔指數 →</a></li><li><a href="${escapeHtml(stickerUrl)}" rel="noopener noreferrer">🐸 同作者原創 LINE 貼圖「波波下班逃走中」（無廣告免費小工具的溫柔支持方式）→</a></li></ul></body></html>`);
 });
 app.get('/guide', (_req,res)=>res.redirect(301,'/guide/impulse-shopping'));
 

@@ -94,6 +94,13 @@ import {
   trackPageView,
 } from './services/analyticsService';
 import {
+  CREATOR_STICKER,
+  getLineStickerStoreUrl,
+  getOptionalTipJar,
+  getSisterSiteUrl,
+  trackMonetizeClick,
+} from './utils/monetization';
+import {
   formatWorkDuration,
   loadFrozenItems,
   loadSavedLifeItems,
@@ -1256,10 +1263,10 @@ export const App: React.FC = () => {
               ))}
             </div>
 
-            {/* Sister Site + Organic Creator Sticker Support (zero hard-sell) */}
+            {/* Sister Site + Organic Creator Sticker Support (zero hard-sell, centralized in monetization.ts) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <a
-                href="https://regretradar.org/?utm_source=spend_court&utm_medium=sister_ecosystem"
+                href={getSisterSiteUrl('footer_card')}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => trackEvent('click_sister_site', { target: 'regretradar' })}
@@ -1279,15 +1286,10 @@ export const App: React.FC = () => {
               </a>
 
               <a
-                href="https://store.line.me/stickershop/product/37923366/zh-Hant?utm_source=spend_court&utm_medium=footer_card&utm_campaign=bobo_offwork"
+                href={getLineStickerStoreUrl('footer_card')}
                 target="_blank"
                 rel="noopener noreferrer"
-                onClick={() =>
-                  trackEvent('click_monetize', {
-                    placement: 'footer_card',
-                    target: 'line_sticker_bobo',
-                  })
-                }
+                onClick={() => trackMonetizeClick('footer_card', 'line_sticker_bobo')}
                 className="block rounded-2xl bg-[#E6FAF3] hover:bg-[#CCF3E6] border-2 border-[#18181B] px-3.5 py-2.5 transition-colors"
               >
                 <div className="flex items-start justify-between gap-2">
@@ -1296,13 +1298,31 @@ export const App: React.FC = () => {
                       🐸 喜歡這個免費小工具？
                     </div>
                     <p className="text-[11px] font-medium text-[#006B4C] mt-0.5 leading-snug">
-                      免打賞！順手逛同作者「波波下班逃走中」LINE 貼圖支持我們 →
+                      免打賞！順手逛同作者「{CREATOR_STICKER.name}」LINE 貼圖支持我們 →
                     </p>
                   </div>
                   <ExternalLink className="w-3.5 h-3.5 text-[#18181B] shrink-0 mt-0.5" />
                 </div>
               </a>
             </div>
+            {(() => {
+              const tipJar = getOptionalTipJar('footer_note');
+              if (!tipJar) return null;
+              return (
+                <div className="text-center text-[11px] font-bold text-[#52525B]">
+                  <span>或自願贊助伺服器咖啡費：</span>
+                  <a
+                    href={tipJar.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => trackMonetizeClick('footer_note', 'tip_jar')}
+                    className="ml-1 text-[#008F66] underline hover:text-[#18181B]"
+                  >
+                    🧋 {tipJar.label} →
+                  </a>
+                </div>
+              );
+            })()}
 
             <div className="pt-2 border-t border-dashed border-[#E5DAC2] flex items-center justify-between flex-wrap gap-2 text-[10px] font-bold text-[#71717A]">
               <span>© 消費法庭 Spend Court · spend-court.cloud.run</span>

@@ -22,6 +22,12 @@ import {
   getJudgeRank,
 } from '../utils/judgeEngine';
 import { RequestCard } from './RequestCard';
+import {
+  CREATOR_STICKER,
+  getLineStickerStoreUrl,
+  getOptionalTipJar,
+  trackMonetizeClick,
+} from '../utils/monetization';
 
 interface ProfileViewProps {
   uid: string | null;
@@ -289,6 +295,45 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           <Eye className="w-3 h-3" /> 隨時回來看看你圍觀的案件最後有沒有剁手！
         </p>
       )}
+
+      {/* Earned-moment subtle creator support note (shown only after saving or judging >= 3 cases) */}
+      {(profile.totalSavedTwd > 0 || profile.totalVotesCast >= 3) && (() => {
+        const tipJar = getOptionalTipJar('profile_earned');
+        return (
+          <div className="rounded-2xl bg-[#FFF8D6] border-2 border-[#18181B]/25 px-3.5 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div className="text-[11px] text-[#451A03] leading-relaxed">
+              <strong className="font-black text-[#18181B]">
+                🐸 謝啦大判官！本站永遠免費無廣告
+              </strong>
+              <span className="ml-1">
+                若覺得有趣，歡迎順手看看同作者「{CREATOR_STICKER.name}」原創 LINE 貼圖～
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0 flex-wrap">
+              <a
+                href={getLineStickerStoreUrl('profile_earned')}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => trackMonetizeClick('profile_earned', 'line_sticker_bobo')}
+                className="px-3 py-1.5 rounded-full bg-[#00A878] text-white border border-[#18181B] text-[11px] font-black whitespace-nowrap"
+              >
+                逛波波貼圖 →
+              </a>
+              {tipJar && (
+                <a
+                  href={tipJar.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => trackMonetizeClick('profile_earned', 'tip_jar')}
+                  className="px-3 py-1.5 rounded-full bg-white text-[#18181B] border border-[#18181B] text-[11px] font-black whitespace-nowrap"
+                >
+                  🧋 {tipJar.label}
+                </a>
+              )}
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

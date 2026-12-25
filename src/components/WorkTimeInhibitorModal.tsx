@@ -24,9 +24,13 @@ import {
 import { playGavelStamp, playTempleChime } from '../utils/soundEffects';
 import { trackEvent } from '../services/analyticsService';
 import {
-  LINE_STICKER_PREVIEW_URL,
-  LINE_STICKER_STORE_URL,
-  computeTenYearCompound,
+  CREATOR_STICKER,
+  computeCompoundProjection,
+  getLineStickerPreviewUrl,
+  getLineStickerStoreUrl,
+  getOptionalInvestGuide,
+  getOptionalTipJar,
+  trackMonetizeClick,
 } from '../utils/monetization';
 
 interface WorkTimeInhibitorModalProps {
@@ -93,6 +97,8 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
   const [itemCurrency, setItemCurrency] = useState<CurrencyCode>(defaultCurrency);
   const [waitHours, setWaitHours] = useState(72);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
+  const [compoundYears, setCompoundYears] = useState<5 | 10 | 20>(10);
+  const [compoundRate, setCompoundRate] = useState<0.03 | 0.07>(0.07);
 
   useEffect(() => {
     const id = window.setInterval(() => setNowTick(Date.now()), 30000);
@@ -648,113 +654,207 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
             </div>
           )}
 
-          {tab === 'saved' && (
-            <div className="space-y-3">
-              <div className="rounded-2xl bg-[#18181B] text-white border-2 border-[#18181B] shadow-[4px_4px_0_#00A878] p-4 space-y-2.5 text-center">
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="rounded-xl bg-white/10 p-3">
-                    <div className="text-[10px] font-bold text-white/75">累計忍住省下</div>
-                    <div className="text-xl font-black text-[#FFD43B] tabular-nums mt-0.5">
-                      NT${savedTotals.twd.toLocaleString('zh-TW')}
+          {tab === 'saved' && (() => {
+            const basePrincipal = savedTotals.twd > 0 ? savedTotals.twd : 10000;
+            const isPreviewPrincipal = savedTotals.twd <= 0;
+            const projection = computeCompoundProjection(
+              basePrincipal,
+              compoundYears,
+              compoundRate
+            );
+            const investGuide = getOptionalInvestGuide('worktime_saved_tab');
+            const tipJar = getOptionalTipJar('worktime_saved_tab');
+
+            return (
+              <div className="space-y-3">
+                <div className="rounded-2xl bg-[#18181B] text-white border-2 border-[#18181B] shadow-[4px_4px_0_#00A878] p-4 space-y-3 text-center">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="rounded-xl bg-white/10 p-3">
+                      <div className="text-[10px] font-bold text-white/75">累計忍住省下</div>
+                      <div className="text-xl font-black text-[#FFD43B] tabular-nums mt-0.5">
+                        NT${savedTotals.twd.toLocaleString('zh-TW')}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-white/10 p-3">
+                      <div className="text-[10px] font-bold text-white/75">累計救回生命工時</div>
+                      <div className="text-xl font-black text-[#34D399] tabular-nums mt-0.5">
+                        {savedTotals.hasAny ? savedTotals.duration.compact : '0 分鐘'}
+                      </div>
                     </div>
                   </div>
-                  <div className="rounded-xl bg-white/10 p-3">
-                    <div className="text-[10px] font-bold text-white/75">累計救回生命工時</div>
-                    <div className="text-xl font-black text-[#34D399] tabular-nums mt-0.5">
-                      {savedTotals.hasAny ? savedTotals.duration.compact : '0 分鐘'}
+
+                  {/* Mechanism 3: Interactive Saved-Money Compound Converter */}
+                  <div className="rounded-xl bg-white/10 p-3 space-y-2 text-left">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="text-[11px] font-black text-[#FFD43B]">
+                        📈 把省下的錢變成資產
+                        {isPreviewPrincipal && (
+                          <span className="ml-1 text-[10px] font-semibold text-white/70">
+                            （以 NT$10,000 試算）
+                          </span>
+                        )}
+                      </span>
+                      <div className="flex items-center gap-1">
+                        {([5, 10, 20] as const).map((yr) => (
+                          <button
+                            key={yr}
+                            type="button"
+                            onClick={() => setCompoundYears(yr)}
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-black cursor-pointer transition-colors ${
+                              compoundYears === yr
+                                ? 'bg-[#FFD43B] text-[#18181B]'
+                                : 'bg-white/15 text-white/80 hover:bg-white/25'
+                            }`}
+                          >
+                            {yr}年
+                          </button>
+                        ))}
+                      </div>
                     </div>
+
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {([
+                        { rate: 0.03 as const, label: '3% 高利活存/美債' },
+                        { rate: 0.07 as const, label: '7% 市值型 ETF' },
+                      ]).map((opt) => (
+                        <button
+                          key={opt.rate}
+                          type="button"
+                          onClick={() => setCompoundRate(opt.rate)}
+                          className={`px-2.5 py-1 rounded-full text-[10px] font-black cursor-pointer transition-colors ${
+                            compoundRate === opt.rate
+                              ? 'bg-[#00A878] text-white'
+                              : 'bg-white/10 text-white/75 hover:bg-white/20'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex items-baseline justify-between gap-2 flex-wrap pt-0.5 tabular-nums">
+                      <div>
+                        <span className="text-[11px] text-white/75">
+                          {projection.years} 年後會滾成{' '}
+                        </span>
+                        <strong className="text-lg font-black text-[#FFD43B]">
+                          NT${projection.futureValueTwd.toLocaleString('zh-TW')}
+                        </strong>
+                      </div>
+                      <span className="text-[11px] font-black text-[#34D399]">
+                        +NT${projection.profitTwd.toLocaleString('zh-TW')} 複利多賺
+                      </span>
+                    </div>
+
+                    {investGuide && (
+                      <div className="pt-1">
+                        <a
+                          href={investGuide.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={() =>
+                            trackMonetizeClick('worktime_saved_tab', 'invest_guide', {
+                              years: compoundYears,
+                              saved_twd: savedTotals.twd,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-white text-[#18181B] text-[11px] font-black hover:bg-[#FFD43B] transition-colors"
+                        >
+                          📖 {investGuide.label} →
+                        </a>
+                      </div>
+                    )}
                   </div>
                 </div>
-                {savedTotals.twd > 0 && (
-                  <div className="rounded-xl bg-white/10 px-3 py-2 text-[11px] font-bold text-[#E6FAF3] tabular-nums">
-                    📈 若改放年化 7% 大盤 ETF，10 年後會滾成{' '}
-                    <strong className="text-[#FFD43B]">
-                      NT${computeTenYearCompound(savedTotals.twd).toLocaleString('zh-TW')}
-                    </strong>
+
+                {savedItems.length === 0 ? (
+                  <div className="rounded-2xl bg-white border-2 border-[#18181B] p-8 text-center">
+                    <div className="text-3xl mb-2">🛡️</div>
+                    <p className="text-sm font-black text-[#18181B]">還沒有忍住沒買的紀錄</p>
+                    <p className="text-xs text-[#71717A] mt-1">
+                      下次手癢時算完生命工時按「忍住不買」，看著救回來的時數會超有成就感！
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {savedItems.map((item) => {
+                      const dur = formatWorkDuration(item.workMinutes, activeWage.hoursPerDay);
+                      return (
+                        <div
+                          key={item.id}
+                          className="rounded-xl bg-white border-2 border-[#18181B] px-3 py-2.5 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-black text-[#18181B] truncate">
+                              {item.title}
+                            </div>
+                            <div className="text-[10px] font-bold text-[#008F66] tabular-nums mt-0.5">
+                              省下 {formatMoney(item.price, item.currency)} · 救回 {dur.full}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => onRemoveSaved(item.id)}
+                            aria-label="刪除紀錄"
+                            className="p-1.5 text-[#71717A] hover:text-[#FF4D3D] shrink-0 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
-              </div>
 
-              {savedItems.length === 0 ? (
-                <div className="rounded-2xl bg-white border-2 border-[#18181B] p-8 text-center">
-                  <div className="text-3xl mb-2">🛡️</div>
-                  <p className="text-sm font-black text-[#18181B]">還沒有忍住沒買的紀錄</p>
-                  <p className="text-xs text-[#71717A] mt-1">
-                    下次手癢時算完生命工時按「忍住不買」，看著救回來的時數會超有成就感！
+                {/* Mechanism 1: Subtle, warm creator support note (organic LINE sticker reward + optional tip jar) */}
+                <div className="rounded-2xl bg-[#FFF8D6] border-2 border-[#18181B]/25 p-3 space-y-2">
+                  <div className="text-xs font-black text-[#18181B]">
+                    🐸 少加班一點，準時下班更快樂！
+                  </div>
+                  <p className="text-[11px] font-medium text-[#52525B] leading-relaxed">
+                    這個工具完全免費、零廣告。如果剛好幫你守住荷包，歡迎順手逛逛同作者的原創<strong>「{CREATOR_STICKER.name}」</strong>LINE 貼圖（{CREATOR_STICKER.tagline}），用不到一杯珍奶的錢帶回家最實用～
                   </p>
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {savedItems.map((item) => {
-                    const dur = formatWorkDuration(item.workMinutes, activeWage.hoursPerDay);
-                    return (
-                      <div
-                        key={item.id}
-                        className="rounded-xl bg-white border-2 border-[#18181B] px-3 py-2.5 flex items-center justify-between gap-2"
+                  <div className="flex items-center gap-2 flex-wrap pt-0.5">
+                    <a
+                      href={getLineStickerStoreUrl('worktime_saved_tab')}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() =>
+                        trackMonetizeClick('worktime_saved_tab', 'line_sticker_store', {
+                          saved_twd: savedTotals.twd,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#00A878] text-white border border-[#18181B] text-[11px] font-black"
+                    >
+                      LINE 商店看看波波 →
+                    </a>
+                    <a
+                      href={getLineStickerPreviewUrl('worktime_saved_tab')}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() =>
+                        trackMonetizeClick('worktime_saved_tab', 'line_sticker_preview')
+                      }
+                      className="text-[11px] font-bold text-[#52525B] underline hover:text-[#18181B]"
+                    >
+                      先看 16 款貼圖預覽
+                    </a>
+                    {tipJar && (
+                      <a
+                        href={tipJar.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => trackMonetizeClick('worktime_saved_tab', 'tip_jar')}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white text-[#18181B] border border-[#18181B] text-[11px] font-black"
                       >
-                        <div className="min-w-0 flex-1">
-                          <div className="text-xs font-black text-[#18181B] truncate">
-                            {item.title}
-                          </div>
-                          <div className="text-[10px] font-bold text-[#008F66] tabular-nums mt-0.5">
-                            省下 {formatMoney(item.price, item.currency)} · 救回 {dur.full}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => onRemoveSaved(item.id)}
-                          aria-label="刪除紀錄"
-                          className="p-1.5 text-[#71717A] hover:text-[#FF4D3D] shrink-0 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-
-              {/* Subtle, warm creator support note (organic LINE sticker reward) */}
-              <div className="rounded-2xl bg-[#FFF8D6] border-2 border-[#18181B]/25 p-3 space-y-2">
-                <div className="text-xs font-black text-[#18181B]">
-                  🐸 少加班一點，準時下班更快樂！
-                </div>
-                <p className="text-[11px] font-medium text-[#52525B] leading-relaxed">
-                  這個工具完全免費、零廣告。如果剛好幫你守住荷包，歡迎順手逛逛同作者的原創<strong>「波波下班逃走中」</strong>LINE 貼圖（準時下班、通勤、躺平 16 款），用不到一杯珍奶的錢帶回家最實用～
-                </p>
-                <div className="flex items-center gap-2 flex-wrap pt-0.5">
-                  <a
-                    href={LINE_STICKER_STORE_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() =>
-                      trackEvent('click_monetize', {
-                        placement: 'worktime_saved_tab',
-                        target: 'line_sticker_store',
-                      })
-                    }
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#00A878] text-white border border-[#18181B] text-[11px] font-black"
-                  >
-                    LINE 商店看看波波 →
-                  </a>
-                  <a
-                    href={LINE_STICKER_PREVIEW_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() =>
-                      trackEvent('click_monetize', {
-                        placement: 'worktime_saved_tab',
-                        target: 'line_sticker_preview',
-                      })
-                    }
-                    className="text-[11px] font-bold text-[#52525B] underline hover:text-[#18181B]"
-                  >
-                    先看 16 款貼圖預覽
-                  </a>
+                        🧋 {tipJar.label}
+                      </a>
+                    )}
+                  </div>
                 </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {tab === 'extension' && (
             <div className="space-y-3">

@@ -30,8 +30,15 @@ import {
 import { isSampleRequest } from './RequestCard';
 import { MoonBlockModal } from './MoonBlockModal';
 import { computeWorkCost, type WageProfile } from '../services/workTimeService';
-import { buildPriceCompareLinks } from '../utils/monetization';
-import { trackEvent } from '../services/analyticsService';
+import {
+  buildPriceCompareLinks,
+  cleanProductSearchQuery,
+  computeTenYearCompound,
+  getSisterSiteUrl,
+  hasActiveAffiliatePrefix,
+  trackMonetizeClick,
+  trackPriceCompareClick,
+} from '../utils/monetization';
 
 interface RequestDetailModalProps {
   request: ApprovalRequest;
@@ -534,11 +541,13 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
               </div>
             )}
 
-            {/* Verdict-Gated Smart Price Compare (ONLY when majority approves — never pushes rejected items!) */}
+            {/* Verdict-Gated Monetization Split:
+                - APPROVED -> Helpful 5-merchant price comparison (affiliate-prefix ready)
+                - REJECTED -> Never pushes buying! Reinforces saving with 10y ETF compound + RegretRadar */}
             {verdict.type === 'approved' && (
               <div className="pt-2.5 border-t border-dashed border-[#E5DAC2] space-y-1.5">
                 <div className="text-[11px] font-bold text-[#006B4C]">
-                  💡 陪審團多數准買了！至少別買貴，順手查一下低價：
+                  💡 陪審團多數准買了！至少別買貴，順手查一下歷史低價：
                 </div>
                 <div className="flex items-center gap-1.5 flex-wrap">
                   {buildPriceCompareLinks(request.title).map((link) => (
@@ -548,17 +557,64 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={() =>
-                        trackEvent('click_price_compare', {
-                          merchant: link.id,
-                          case_id: request.id,
-                          price_twd: Math.round(request.priceTwd),
-                        })
+                        trackPriceCompareClick(
+                          link.id,
+                          request.id,
+                          request.priceTwd,
+                          link.isAffiliate
+                        )
                       }
                       className="px-2.5 py-1 rounded-full bg-[#FFFBF2] hover:bg-[#FFD43B] border border-[#18181B] text-[11px] font-black text-[#18181B] transition-colors"
                     >
                       🔎 {link.label} →
                     </a>
                   ))}
+                </div>
+                {hasActiveAffiliatePrefix() && (
+                  <div className="text-[10px] font-medium text-[#71717A]">
+                    ※ 部分比價連結含導購分潤，完全不影響你的結帳價格，用於維持本站免費無廣告運作。
+                  </div>
+                )}
+              </div>
+            )}
+
+            {verdict.type === 'rejected' && (
+              <div className="pt-2.5 border-t border-dashed border-[#E5DAC2] space-y-1.5">
+                <div className="text-[11px] font-bold text-[#9A3412]">
+                  🛡️ 陪審團喊卡！忍住這筆改放年化 7% 大盤 ETF，10 年後會滾成{' '}
+                  <strong className="text-[#008F66] tabular-nums">
+                    NT${computeTenYearCompound(request.priceTwd).toLocaleString('zh-TW')}
+                  </strong>
+                </div>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <a
+                    href={getSisterSiteUrl('case_rejected', cleanProductSearchQuery(request.title))}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() =>
+                      trackMonetizeClick('case_rejected', 'regretradar_lookup', {
+                        case_id: request.id,
+                        price_twd: Math.round(request.priceTwd),
+                      })
+                    }
+                    className="px-2.5 py-1 rounded-full bg-[#FFF8D6] hover:bg-[#FFD43B] border border-[#18181B] text-[11px] font-black text-[#18181B] transition-colors"
+                  >
+                    🏝️ 去避雷島看別人後悔實錄 →
+                  </a>
+                  {onOpenWorkTime && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        trackMonetizeClick('case_rejected', 'open_worktime_compound', {
+                          case_id: request.id,
+                        });
+                        onOpenWorkTime();
+                      }}
+                      className="px-2.5 py-1 rounded-full bg-[#E6FAF3] hover:bg-[#CCF3E6] border border-[#18181B] text-[11px] font-black text-[#006B4C] transition-colors cursor-pointer"
+                    >
+                      📈 記進救回生命工時 →
+                    </button>
+                  )}
                 </div>
               </div>
             )}
