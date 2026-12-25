@@ -1,0 +1,58 @@
+{
+  "name": "消費法庭 Spend Court — 買不買，開庭公審！",
+  "short_name": "消費法庭",
+  "description": "把想買的東西與購買理由遞交上消費法庭廣場，讓陌生人或親友群限時投票「通過」或「駁回」，附帶物價換算、毒舌初審、立體擲筊問天意、極速盲審與蓋章判決書。",
+  "id": "/",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait-primary",
+  "lang": "zh-Hant-TW",
+  "dir": "ltr",
+  "theme_color": "#00A878",
+  "background_color": "#FFFBF2",
+  "categories": ["finance", "lifestyle", "social", "entertainment"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "提交購買審批單",
+      "short_name": "發審批單",
+      "description": "立即上傳想買的東西開庭公審",
+      "url": "/?action=create",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "極速盲審模式",
+      "short_name": "盲審開庭",
+      "description": "左右滑動快速幫陌生人決定買不買",
+      "url": "/?action=blind",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
+}

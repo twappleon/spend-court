@@ -1,0 +1,171 @@
+@import "tailwindcss";
+
+@layer base {
+  html {
+    touch-action: manipulation;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    overscroll-behavior-y: none;
+  }
+
+  body {
+    font-family: 'Noto Sans TC', -apple-system, BlinkMacSystemFont, 'PingFang TC', 'Microsoft JhengHei', sans-serif;
+    background-color: #FFFBF2;
+    background-image: radial-gradient(#E8DEC8 1px, transparent 1px);
+    background-size: 20px 20px;
+    color: #18181B;
+    touch-action: pan-y;
+    overscroll-behavior-y: none;
+    overflow-x: clip;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  input,
+  textarea,
+  select {
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  /* Prevent iOS Safari auto-zoom when focusing inputs/selects/textareas (< 16px triggers zoom) */
+  @media (max-width: 768px) {
+    input,
+    textarea,
+    select {
+      font-size: 16px !important;
+    }
+  }
+}
+
+.font-seal {
+  font-family: 'Noto Serif TC', serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Neo-Taipei Pop tactile card & button accents */
+.pop-card {
+  background-color: #FFFFFF;
+  border: 2px solid #18181B;
+  box-shadow: 3px 3px 0 #18181B;
+}
+
+.pop-shadow-sm {
+  box-shadow: 2px 2px 0 #18181B;
+}
+
+/* iOS / Android PWA safe-area utilities */
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.mb-safe {
+  margin-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@keyframes stampSlam {
+  0% {
+    opacity: 0;
+    transform: scale(2.1) rotate(-18deg);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(0.92) rotate(-10deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(-12deg);
+  }
+}
+
+.animate-stamp {
+  animation: stampSlam 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes moonBlockTossLeft {
+  0% {
+    transform: translate(0, 0) rotate(0deg) scale(1);
+  }
+  28% {
+    transform: translate(-18px, -86px) rotate(-210deg) scale(1.18);
+  }
+  58% {
+    transform: translate(-6px, 8px) rotate(-390deg) scale(0.96);
+  }
+  74% {
+    transform: translate(-10px, -24px) rotate(-470deg) scale(1.04);
+  }
+  88% {
+    transform: translate(-2px, 4px) rotate(-525deg) scale(0.98);
+  }
+  100% {
+    transform: translate(0, 0) rotate(-540deg) scale(1);
+  }
+}
+
+@keyframes moonBlockTossRight {
+  0% {
+    transform: translate(0, 0) rotate(0deg) scale(1);
+  }
+  30% {
+    transform: translate(20px, -94px) rotate(240deg) scale(1.2);
+  }
+  60% {
+    transform: translate(8px, 10px) rotate(420deg) scale(0.95);
+  }
+  76% {
+    transform: translate(12px, -28px) rotate(510deg) scale(1.05);
+  }
+  90% {
+    transform: translate(3px, 4px) rotate(560deg) scale(0.98);
+  }
+  100% {
+    transform: translate(0, 0) rotate(540deg) scale(1);
+  }
+}
+
+@keyframes blockShadowPulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.28;
+  }
+  30% {
+    transform: scale(0.45);
+    opacity: 0.1;
+  }
+  60% {
+    transform: scale(1.12);
+    opacity: 0.32;
+  }
+  76% {
+    transform: scale(0.75);
+    opacity: 0.18;
+  }
+}
+
+.animate-toss-left {
+  animation: moonBlockTossLeft 0.92s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
+}
+
+.animate-toss-right {
+  animation: moonBlockTossRight 0.96s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
+}
+
+.animate-block-shadow {
+  animation: blockShadowPulse 0.94s ease-in-out forwards;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

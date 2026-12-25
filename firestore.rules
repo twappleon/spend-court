@@ -1,0 +1,646 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model & Principal Access Matrix
+// ===============================================================
+//
+// Application: Wallet Judge (錢包判官) — Rational Shopping Crowd-Approval Board
+//
+// Collection: /users/{userId}
+// Document ID: Firebase Auth UID
+// Fields:
+//   - ownerId: string (required, 1..128 chars, == userId, immutable)
+//   - alias: string (required, 1..32 chars) — anonymous consumer display alias
+//   - totalVotesCast: int (required, 0..10000000, == totalApproved + totalRejected)
+//   - totalApproved: int (required, 0..10000000, +1 per approve vote update)
+//   - totalRejected: int (required, 0..10000000, +1 per reject vote update)
+//   - totalSavedTwd: number (required, 0..1000000000000, +0..3500000000 per resist update)
+//   - createdAt: int (required, > 0, unix epoch ms, recent on create, immutable)
+//   - updatedAt: int (required, > 0, unix epoch ms, == createdAt on create, monotonic on update)
+// Access: Strict owner-only read/create/update (constrained to alias, vote stat, or
+//         resisted savings transitions); no delete.
+//
+// Collection: /requests/{requestId}
+// Document ID: Auto-generated Firestore ID
+// Fields:
+//   - ownerId: string (required, 1..128 chars, immutable) — opaque author UID
+//   - authorAlias: string (required, 1..32 chars, immutable) — anonymous alias (no PII)
+//   - title: string (required, 1..80 chars, immutable)
+//   - price: number (required, > 0 && <= 100000000, immutable)
+//   - currency: string (required, enum TWD|HKD|CNY|USD|JPY, immutable)
+//   - priceTwd: number (required, >= 0 && <= 3500000000, immutable)
+//   - reason: string (required, 1..400 chars, immutable)
+//   - category: string (required, enum food|tech|fashion|big_impulse|tiny_absurd|lifestyle, immutable)
+//   - durationHours: int (required, enum 1|6|24|72, immutable)
+//   - expiresAt: int (required, == createdAt + durationHours * 3600000, immutable)
+//   - createdAt: int (required, > 0, unix epoch ms, recent on create, immutable)
+//   - approveCount: int (required, 0..10000000; 0 on create; +1 only with atomic /votes doc)
+//   - rejectCount: int (required, 0..10000000; 0 on create; +1 only with atomic /votes doc)
+//   - watcherCount: int (required, 0..10000000; 0 on create; +/-1 only with atomic /watches doc)
+//   - aiVerdict: string (required, 1..240 chars, immutable)
+//   - aiTone: string (required, enum roast|approve_lean|warning|absurd, immutable)
+//   - priceComparison: string (required, 1..120 chars, immutable)
+//   - resisted: bool (required; false on create; false -> true by owner only)
+//   - featured: bool (required; false on create; immutable to clients)
+// Access: Public read (anonymous plaza, zero PII); auth create by owner; atomic vote/watch
+//         counter updates or owner resist transition; owner-only delete.
+//
+// Collection: /votes/{voteId}
+// Document ID: {requestId}_{userId}
+// Fields:
+//   - requestId: string (required, 1..128 chars)
+//   - ownerId: string (required, 1..128 chars, == request.auth.uid)
+//   - voterAlias: string (required, 1..32 chars) — anonymous alias (no PII)
+//   - decision: string (required, enum approve|reject)
+//   - comment: string (required, 0..160 chars)
+//   - createdAt: int (required, > 0, unix epoch ms, recent on create)
+// Access: Public read (anonymous rulings, zero PII); auth create once per user/request
+//         paired atomically with /requests/{requestId} counter +1; no update/delete.
+//
+// Collection: /watches/{watchId}
+// Document ID: {requestId}_{userId}
+// Fields:
+//   - requestId: string (required, 1..128 chars)
+//   - ownerId: string (required, 1..128 chars, == request.auth.uid)
+//   - createdAt: int (required, > 0, unix epoch ms, recent on create)
+// Access: Owner-only read/create/delete paired atomically with /requests/{requestId}
+//         watcherCount +/-1; no update.
+//
+// Collection: /groupInvites/{inviteCode}
+// Document ID: 8-char uppercase alphanumeric invite code (^[A-Z0-9]{8}$)
+// Fields:
+//   - groupId: string (required, 1..128 chars)
+//   - groupName: string (required, 1..40 chars)
+//   - ownerId: string (required, 1..128 chars, == request.auth.uid)
+//   - createdAt: int (required, > 0, unix epoch ms, recent on create)
+// Access: Auth exact-match get ONLY (list denied to prevent enumeration); auth create
+//         atomically with /groups/{groupId}; owner-only delete; no update.
+//
+// Collection: /groups/{groupId}
+// Document ID: Auto-generated Firestore ID
+// Fields:
+//   - ownerId: string (required, 1..128 chars, immutable)
+//   - name: string (required, 1..40 chars, immutable)
+//   - description: string (required, 0..160 chars, immutable)
+//   - inviteCode: string (required, ^[A-Z0-9]{8}$, immutable)
+//   - lastJoinProof: string (required, 0..160 chars; '' on create/leave; '{uid}:{inviteCode}' on join)
+//   - memberIds: list<string> (required, 1..50 items, ownerId always included)
+//   - createdAt: int (required, > 0, unix epoch ms, recent on create, immutable)
+// Access: Member-only read; auth create with memberIds == [auth.uid] and lastJoinProof == ''
+//         paired with /groupInvites/{inviteCode}; update only for self-join (supplying
+//         caller-bound '{uid}:{inviteCode}' proof matching active invite) or non-owner
+//         self-leave (resetting lastJoinProof to ''); no delete.
+//
+// Subcollection: /groups/{groupId}/requests/{requestId}
+// Fields: Same ApprovalRequest schema as /requests/{requestId}.
+// Access: Group members only for read/create/update/delete; atomic group vote counter +1,
+//         owner resist transition, and owner delete.
+//
+// Subcollection: /groups/{groupId}/votes/{voteId}
+// Document ID: {requestId}_{userId}
+// Fields: Same Vote schema as /votes/{voteId}.
+// Access: Group members only for read/create; paired atomically with group request
+//         counter +1; no update/delete.
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && request.auth.uid == resource.data.ownerId;
+    }
+
+    function uidUnchanged() {
+      return !('ownerId' in request.resource.data) ||
+             request.resource.data.ownerId == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('ownerId' in request.resource.data) ||
+             request.resource.data.ownerId == resource.data.ownerId;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isRecentTimestamp(ts) {
+      return ts is int &&
+             ts >= request.time.toMillis() - 300000 &&
+             ts <= request.time.toMillis() + 300000;
+    }
+
+    function isValidInviteCodeFormat(code) {
+      return code is string && code.matches('^[A-Z0-9]{8}$');
+    }
+
+    function isGroupMember(groupId) {
+      let groupPath = /databases/$(database)/documents/groups/$(groupId);
+      return isAuthenticated() &&
+             exists(groupPath) &&
+             request.auth.uid in get(groupPath).data.memberIds;
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update rules)
+    // ===============================================================
+
+    function isValidUserProfile(data, userId) {
+      let fields = [
+        'ownerId', 'alias', 'totalVotesCast', 'totalApproved',
+        'totalRejected', 'totalSavedTwd', 'createdAt', 'updatedAt'
+      ];
+      return data.keys().hasOnly(fields) &&
+             data.keys().hasAll(fields) &&
+             data.ownerId is string &&
+             data.ownerId == userId &&
+             data.ownerId.size() >= 1 &&
+             data.ownerId.size() <= 128 &&
+             data.alias is string &&
+             data.alias.size() >= 1 &&
+             data.alias.size() <= 32 &&
+             data.totalVotesCast is int &&
+             data.totalVotesCast >= 0 &&
+             data.totalVotesCast <= 10000000 &&
+             data.totalApproved is int &&
+             data.totalApproved >= 0 &&
+             data.totalApproved <= 10000000 &&
+             data.totalRejected is int &&
+             data.totalRejected >= 0 &&
+             data.totalRejected <= 10000000 &&
+             data.totalVotesCast == data.totalApproved + data.totalRejected &&
+             data.totalSavedTwd is number &&
+             data.totalSavedTwd >= 0 &&
+             data.totalSavedTwd <= 1000000000000 &&
+             data.createdAt is int &&
+             data.createdAt > 0 &&
+             data.updatedAt is int &&
+             data.updatedAt > 0;
+    }
+
+    function isValidApprovalRequest(data) {
+      let fields = [
+        'ownerId', 'authorAlias', 'title', 'price', 'currency', 'priceTwd',
+        'reason', 'category', 'durationHours', 'expiresAt', 'createdAt',
+        'approveCount', 'rejectCount', 'watcherCount', 'aiVerdict', 'aiTone',
+        'priceComparison', 'resisted', 'featured'
+      ];
+      return data.keys().hasOnly(fields) &&
+             data.keys().hasAll(fields) &&
+             data.ownerId is string &&
+             data.ownerId.size() >= 1 &&
+             data.ownerId.size() <= 128 &&
+             data.authorAlias is string &&
+             data.authorAlias.size() >= 1 &&
+             data.authorAlias.size() <= 32 &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 80 &&
+             data.price is number &&
+             data.price > 0 &&
+             data.price <= 100000000 &&
+             data.currency is string &&
+             data.currency in ['TWD', 'HKD', 'CNY', 'USD', 'JPY'] &&
+             data.priceTwd is number &&
+             data.priceTwd >= 0 &&
+             data.priceTwd <= 3500000000 &&
+             data.reason is string &&
+             data.reason.size() >= 1 &&
+             data.reason.size() <= 400 &&
+             data.category is string &&
+             data.category in ['food', 'tech', 'fashion', 'big_impulse', 'tiny_absurd', 'lifestyle'] &&
+             data.durationHours is int &&
+             data.durationHours in [1, 6, 24, 72] &&
+             data.createdAt is int &&
+             data.createdAt > 0 &&
+             data.expiresAt is int &&
+             data.expiresAt == data.createdAt + data.durationHours * 3600000 &&
+             data.approveCount is int &&
+             data.approveCount >= 0 &&
+             data.approveCount <= 10000000 &&
+             data.rejectCount is int &&
+             data.rejectCount >= 0 &&
+             data.rejectCount <= 10000000 &&
+             data.watcherCount is int &&
+             data.watcherCount >= 0 &&
+             data.watcherCount <= 10000000 &&
+             data.aiVerdict is string &&
+             data.aiVerdict.size() >= 1 &&
+             data.aiVerdict.size() <= 240 &&
+             data.aiTone is string &&
+             data.aiTone in ['roast', 'approve_lean', 'warning', 'absurd'] &&
+             data.priceComparison is string &&
+             data.priceComparison.size() >= 1 &&
+             data.priceComparison.size() <= 120 &&
+             data.resisted is bool &&
+             data.featured is bool;
+    }
+
+    function isValidVote(data, voteId) {
+      let fields = [
+        'requestId', 'ownerId', 'voterAlias', 'decision', 'comment', 'createdAt'
+      ];
+      return data.keys().hasOnly(fields) &&
+             data.keys().hasAll(fields) &&
+             data.requestId is string &&
+             data.requestId.size() >= 1 &&
+             data.requestId.size() <= 128 &&
+             data.ownerId is string &&
+             data.ownerId.size() >= 1 &&
+             data.ownerId.size() <= 128 &&
+             voteId == data.requestId + '_' + data.ownerId &&
+             data.voterAlias is string &&
+             data.voterAlias.size() >= 1 &&
+             data.voterAlias.size() <= 32 &&
+             data.decision is string &&
+             data.decision in ['approve', 'reject'] &&
+             data.comment is string &&
+             data.comment.size() <= 160 &&
+             data.createdAt is int &&
+             data.createdAt > 0;
+    }
+
+    function isValidWatch(data, watchId) {
+      let fields = ['requestId', 'ownerId', 'createdAt'];
+      return data.keys().hasOnly(fields) &&
+             data.keys().hasAll(fields) &&
+             data.requestId is string &&
+             data.requestId.size() >= 1 &&
+             data.requestId.size() <= 128 &&
+             data.ownerId is string &&
+             data.ownerId.size() >= 1 &&
+             data.ownerId.size() <= 128 &&
+             watchId == data.requestId + '_' + data.ownerId &&
+             data.createdAt is int &&
+             data.createdAt > 0;
+    }
+
+    function isValidApprovalGroup(data) {
+      let fields = [
+        'ownerId', 'name', 'description', 'inviteCode',
+        'lastJoinProof', 'memberIds', 'createdAt'
+      ];
+      return data.keys().hasOnly(fields) &&
+             data.keys().hasAll(fields) &&
+             data.ownerId is string &&
+             data.ownerId.size() >= 1 &&
+             data.ownerId.size() <= 128 &&
+             data.name is string &&
+             data.name.size() >= 1 &&
+             data.name.size() <= 40 &&
+             data.description is string &&
+             data.description.size() <= 160 &&
+             isValidInviteCodeFormat(data.inviteCode) &&
+             data.lastJoinProof is string &&
+             data.lastJoinProof.size() <= 160 &&
+             data.memberIds is list &&
+             data.memberIds.size() >= 1 &&
+             data.memberIds.size() <= 50 &&
+             data.ownerId in data.memberIds &&
+             data.createdAt is int &&
+             data.createdAt > 0;
+    }
+
+    function isValidGroupInvite(data, inviteCode) {
+      let fields = ['groupId', 'groupName', 'ownerId', 'createdAt'];
+      return isValidInviteCodeFormat(inviteCode) &&
+             data.keys().hasOnly(fields) &&
+             data.keys().hasAll(fields) &&
+             data.groupId is string &&
+             data.groupId.size() >= 1 &&
+             data.groupId.size() <= 128 &&
+             data.groupName is string &&
+             data.groupName.size() >= 1 &&
+             data.groupName.size() <= 40 &&
+             data.ownerId is string &&
+             data.ownerId.size() >= 1 &&
+             data.ownerId.size() <= 128 &&
+             data.createdAt is int &&
+             data.createdAt > 0;
+    }
+
+    // ===============================================================
+    // Transition & Atomic Coupling Helpers
+    // ===============================================================
+
+    function isValidUserProfileUpdate() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return request.resource.data.updatedAt >= resource.data.updatedAt &&
+             request.resource.data.updatedAt <= request.time.toMillis() + 300000 &&
+             (
+               changed.hasOnly(['alias', 'updatedAt']) ||
+               (changed.hasOnly(['totalVotesCast', 'totalApproved', 'updatedAt']) &&
+                request.resource.data.totalVotesCast == resource.data.totalVotesCast + 1 &&
+                request.resource.data.totalApproved == resource.data.totalApproved + 1) ||
+               (changed.hasOnly(['totalVotesCast', 'totalRejected', 'updatedAt']) &&
+                request.resource.data.totalVotesCast == resource.data.totalVotesCast + 1 &&
+                request.resource.data.totalRejected == resource.data.totalRejected + 1) ||
+               (changed.hasOnly(['totalSavedTwd', 'updatedAt']) &&
+                request.resource.data.totalSavedTwd >= resource.data.totalSavedTwd &&
+                request.resource.data.totalSavedTwd <= resource.data.totalSavedTwd + 3500000000)
+             );
+    }
+
+    function isInitialApprovalRequest(data) {
+      return data.ownerId == request.auth.uid &&
+             data.approveCount == 0 &&
+             data.rejectCount == 0 &&
+             data.watcherCount == 0 &&
+             data.resisted == false &&
+             data.featured == false;
+    }
+
+    function isValidResistUpdate() {
+      return isDocOwner() &&
+             uidNotModified() &&
+             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['resisted']) &&
+             resource.data.resisted == false &&
+             request.resource.data.resisted == true;
+    }
+
+    function isValidPublicVoteCounterUpdate(requestId) {
+      let votePath = /databases/$(database)/documents/votes/$(requestId + '_' + request.auth.uid);
+      return resource.data.expiresAt > request.time.toMillis() &&
+             !exists(votePath) &&
+             existsAfter(votePath) &&
+             getAfter(votePath).data.ownerId == request.auth.uid &&
+             getAfter(votePath).data.requestId == requestId &&
+             (
+               (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['approveCount']) &&
+                request.resource.data.approveCount == resource.data.approveCount + 1 &&
+                getAfter(votePath).data.decision == 'approve') ||
+               (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rejectCount']) &&
+                request.resource.data.rejectCount == resource.data.rejectCount + 1 &&
+                getAfter(votePath).data.decision == 'reject')
+             );
+    }
+
+    function isValidPublicWatchCounterUpdate(requestId) {
+      let watchPath = /databases/$(database)/documents/watches/$(requestId + '_' + request.auth.uid);
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['watcherCount']) &&
+             (
+               (request.resource.data.watcherCount == resource.data.watcherCount + 1 &&
+                !exists(watchPath) &&
+                existsAfter(watchPath) &&
+                getAfter(watchPath).data.ownerId == request.auth.uid &&
+                getAfter(watchPath).data.requestId == requestId) ||
+               (request.resource.data.watcherCount == resource.data.watcherCount - 1 &&
+                request.resource.data.watcherCount >= 0 &&
+                exists(watchPath) &&
+                !existsAfter(watchPath))
+             );
+    }
+
+    function isValidPublicVoteTargetPair(requestId, decision) {
+      let reqPath = /databases/$(database)/documents/requests/$(requestId);
+      return exists(reqPath) &&
+             get(reqPath).data.expiresAt > request.time.toMillis() &&
+             existsAfter(reqPath) &&
+             (
+               (decision == 'approve' &&
+                getAfter(reqPath).data.approveCount == get(reqPath).data.approveCount + 1) ||
+               (decision == 'reject' &&
+                getAfter(reqPath).data.rejectCount == get(reqPath).data.rejectCount + 1)
+             );
+    }
+
+    function isValidWatchCreateTargetPair(requestId) {
+      let reqPath = /databases/$(database)/documents/requests/$(requestId);
+      return exists(reqPath) &&
+             existsAfter(reqPath) &&
+             getAfter(reqPath).data.watcherCount == get(reqPath).data.watcherCount + 1;
+    }
+
+    function isValidWatchDeleteTargetPair(requestId) {
+      let reqPath = /databases/$(database)/documents/requests/$(requestId);
+      return !exists(reqPath) ||
+             (existsAfter(reqPath) &&
+              getAfter(reqPath).data.watcherCount == get(reqPath).data.watcherCount - 1 &&
+              getAfter(reqPath).data.watcherCount >= 0);
+    }
+
+    function isValidGroupJoin(groupId) {
+      let oldMembers = resource.data.memberIds;
+      let newMembers = request.resource.data.memberIds;
+      let invitePath = /databases/$(database)/documents/groupInvites/$(resource.data.inviteCode);
+      return !(request.auth.uid in oldMembers) &&
+             request.auth.uid in newMembers &&
+             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIds', 'lastJoinProof']) &&
+             request.resource.data.lastJoinProof == request.auth.uid + ':' + resource.data.inviteCode &&
+             exists(invitePath) &&
+             get(invitePath).data.groupId == groupId &&
+             newMembers.size() == oldMembers.size() + 1 &&
+             newMembers.size() <= 50 &&
+             newMembers.toSet().size() == newMembers.size() &&
+             newMembers.toSet().difference(oldMembers.toSet()) == [request.auth.uid].toSet() &&
+             oldMembers.toSet().difference(newMembers.toSet()).size() == 0;
+    }
+
+    function isValidGroupLeave() {
+      let oldMembers = resource.data.memberIds;
+      let newMembers = request.resource.data.memberIds;
+      return request.auth.uid in oldMembers &&
+             request.auth.uid != resource.data.ownerId &&
+             !(request.auth.uid in newMembers) &&
+             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIds', 'lastJoinProof']) &&
+             request.resource.data.lastJoinProof == '' &&
+             newMembers.size() == oldMembers.size() - 1 &&
+             newMembers.toSet().size() == newMembers.size() &&
+             oldMembers.toSet().difference(newMembers.toSet()) == [request.auth.uid].toSet() &&
+             newMembers.toSet().difference(oldMembers.toSet()).size() == 0;
+    }
+
+    function isValidGroupVoteCounterUpdate(groupId, requestId) {
+      let votePath = /databases/$(database)/documents/groups/$(groupId)/votes/$(requestId + '_' + request.auth.uid);
+      return resource.data.expiresAt > request.time.toMillis() &&
+             !exists(votePath) &&
+             existsAfter(votePath) &&
+             getAfter(votePath).data.ownerId == request.auth.uid &&
+             getAfter(votePath).data.requestId == requestId &&
+             (
+               (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['approveCount']) &&
+                request.resource.data.approveCount == resource.data.approveCount + 1 &&
+                getAfter(votePath).data.decision == 'approve') ||
+               (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rejectCount']) &&
+                request.resource.data.rejectCount == resource.data.rejectCount + 1 &&
+                getAfter(votePath).data.decision == 'reject')
+             );
+    }
+
+    function isValidGroupVoteTargetPair(groupId, requestId, decision) {
+      let reqPath = /databases/$(database)/documents/groups/$(groupId)/requests/$(requestId);
+      return exists(reqPath) &&
+             get(reqPath).data.expiresAt > request.time.toMillis() &&
+             existsAfter(reqPath) &&
+             (
+               (decision == 'approve' &&
+                getAfter(reqPath).data.approveCount == get(reqPath).data.approveCount + 1) ||
+               (decision == 'reject' &&
+                getAfter(reqPath).data.rejectCount == get(reqPath).data.rejectCount + 1)
+             );
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. Private User Profiles (Strict owner-only access)
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       uidUnchanged() &&
+                       isValidUserProfile(request.resource.data, userId) &&
+                       isRecentTimestamp(request.resource.data.createdAt) &&
+                       request.resource.data.updatedAt == request.resource.data.createdAt &&
+                       request.resource.data.totalVotesCast == 0 &&
+                       request.resource.data.totalApproved == 0 &&
+                       request.resource.data.totalRejected == 0 &&
+                       request.resource.data.totalSavedTwd == 0;
+      allow update: if isOwner(userId) &&
+                       uidNotModified() &&
+                       isValidUserProfile(request.resource.data, userId) &&
+                       areImmutableFieldsUnchanged(['ownerId', 'createdAt']) &&
+                       isValidUserProfileUpdate();
+      allow delete: if false;
+    }
+
+    // 2. Public Plaza Purchase Approval Requests (Zero PII; anonymous board)
+    match /requests/{requestId} {
+      allow read: if true;
+      allow create: if isAuthenticated() &&
+                       uidUnchanged() &&
+                       isValidApprovalRequest(request.resource.data) &&
+                       isRecentTimestamp(request.resource.data.createdAt) &&
+                       isInitialApprovalRequest(request.resource.data);
+      allow update: if isAuthenticated() &&
+                       isValidApprovalRequest(request.resource.data) &&
+                       (
+                         isValidResistUpdate() ||
+                         isValidPublicVoteCounterUpdate(requestId) ||
+                         isValidPublicWatchCounterUpdate(requestId)
+                       );
+      allow delete: if isDocOwner();
+    }
+
+    // 3. Public Plaza Votes (Zero PII; immutable one-per-user rulings)
+    match /votes/{voteId} {
+      allow read: if true;
+      allow create: if isAuthenticated() &&
+                       uidUnchanged() &&
+                       isValidVote(request.resource.data, voteId) &&
+                       isRecentTimestamp(request.resource.data.createdAt) &&
+                       request.resource.data.ownerId == request.auth.uid &&
+                       isValidPublicVoteTargetPair(
+                         request.resource.data.requestId,
+                         request.resource.data.decision
+                       );
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // 4. Private Spectator Watches (Owner-only, atomically paired with watcherCount)
+    match /watches/{watchId} {
+      allow read: if isDocOwner();
+      allow create: if isAuthenticated() &&
+                       uidUnchanged() &&
+                       isValidWatch(request.resource.data, watchId) &&
+                       isRecentTimestamp(request.resource.data.createdAt) &&
+                       request.resource.data.ownerId == request.auth.uid &&
+                       isValidWatchCreateTargetPair(request.resource.data.requestId);
+      allow update: if false;
+      allow delete: if isDocOwner() &&
+                       isValidWatchDeleteTargetPair(resource.data.requestId);
+    }
+
+    // 5. Private Group Invite Code Lookup (Exact get only; list strictly forbidden)
+    match /groupInvites/{inviteCode} {
+      allow get: if isAuthenticated();
+      allow list: if false;
+      allow create: if isAuthenticated() &&
+                       uidUnchanged() &&
+                       isValidGroupInvite(request.resource.data, inviteCode) &&
+                       isRecentTimestamp(request.resource.data.createdAt) &&
+                       request.resource.data.ownerId == request.auth.uid &&
+                       !exists(/databases/$(database)/documents/groups/$(request.resource.data.groupId)) &&
+                       existsAfter(/databases/$(database)/documents/groups/$(request.resource.data.groupId)) &&
+                       getAfter(/databases/$(database)/documents/groups/$(request.resource.data.groupId)).data.ownerId == request.auth.uid &&
+                       getAfter(/databases/$(database)/documents/groups/$(request.resource.data.groupId)).data.inviteCode == inviteCode &&
+                       getAfter(/databases/$(database)/documents/groups/$(request.resource.data.groupId)).data.name == request.resource.data.groupName;
+      allow update: if false;
+      allow delete: if isDocOwner();
+    }
+
+    // 6. Private Approval Groups (Member-only read; invite-proof join; non-owner leave)
+    match /groups/{groupId} {
+      allow read: if isAuthenticated() && request.auth.uid in resource.data.memberIds;
+      allow create: if isAuthenticated() &&
+                       uidUnchanged() &&
+                       isValidApprovalGroup(request.resource.data) &&
+                       isRecentTimestamp(request.resource.data.createdAt) &&
+                       request.resource.data.ownerId == request.auth.uid &&
+                       request.resource.data.memberIds == [request.auth.uid] &&
+                       request.resource.data.lastJoinProof == '' &&
+                       !exists(/databases/$(database)/documents/groupInvites/$(request.resource.data.inviteCode)) &&
+                       existsAfter(/databases/$(database)/documents/groupInvites/$(request.resource.data.inviteCode)) &&
+                       getAfter(/databases/$(database)/documents/groupInvites/$(request.resource.data.inviteCode)).data.groupId == groupId &&
+                       getAfter(/databases/$(database)/documents/groupInvites/$(request.resource.data.inviteCode)).data.ownerId == request.auth.uid;
+      allow update: if isAuthenticated() &&
+                       uidNotModified() &&
+                       isValidApprovalGroup(request.resource.data) &&
+                       (isValidGroupJoin(groupId) || isValidGroupLeave());
+      allow delete: if false;
+
+      // 7. Private Group Purchase Approval Requests
+      match /requests/{requestId} {
+        allow read: if isGroupMember(groupId);
+        allow create: if isGroupMember(groupId) &&
+                         uidUnchanged() &&
+                         isValidApprovalRequest(request.resource.data) &&
+                         isRecentTimestamp(request.resource.data.createdAt) &&
+                         isInitialApprovalRequest(request.resource.data);
+        allow update: if isGroupMember(groupId) &&
+                         isValidApprovalRequest(request.resource.data) &&
+                         (
+                           isValidResistUpdate() ||
+                           isValidGroupVoteCounterUpdate(groupId, requestId)
+                         );
+        allow delete: if isGroupMember(groupId) && isDocOwner();
+      }
+
+      // 8. Private Group Votes (Immutable one-per-member rulings)
+      match /votes/{voteId} {
+        allow read: if isGroupMember(groupId);
+        allow create: if isGroupMember(groupId) &&
+                         uidUnchanged() &&
+                         isValidVote(request.resource.data, voteId) &&
+                         isRecentTimestamp(request.resource.data.createdAt) &&
+                         request.resource.data.ownerId == request.auth.uid &&
+                         isValidGroupVoteTargetPair(
+                           groupId,
+                           request.resource.data.requestId,
+                           request.resource.data.decision
+                         );
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+
+    // Default deny for all unmatched paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

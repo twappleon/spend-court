@@ -1,0 +1,138 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Private user stats, anonymous consumer alias, and judge rank progress",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "Firebase Auth UID", "maxLength": 128 },
+        "alias": { "type": "string", "description": "Anonymous display alias", "maxLength": 32 },
+        "totalVotesCast": { "type": "integer", "description": "Total rulings cast by user" },
+        "totalApproved": { "type": "integer", "description": "Total approvals cast" },
+        "totalRejected": { "type": "integer", "description": "Total rejections cast" },
+        "totalSavedTwd": { "type": "number", "description": "Cumulative TWD saved by resisting rejected purchases" },
+        "createdAt": { "type": "integer", "description": "Unix epoch ms" },
+        "updatedAt": { "type": "integer", "description": "Unix epoch ms" }
+      },
+      "required": ["ownerId", "alias", "totalVotesCast", "totalApproved", "totalRejected", "totalSavedTwd", "createdAt", "updatedAt"]
+    },
+    "ApprovalRequest": {
+      "title": "Purchase Approval Request",
+      "description": "A purchase proposal submitted to the public plaza for crowd judgment",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "Author Firebase Auth UID", "maxLength": 128 },
+        "authorAlias": { "type": "string", "description": "Anonymous author alias", "maxLength": 32 },
+        "title": { "type": "string", "description": "Item or purchase title", "maxLength": 80 },
+        "price": { "type": "number", "description": "Price in selected currency" },
+        "currency": { "type": "string", "description": "ISO currency code", "pattern": "^(TWD|HKD|CNY|USD|JPY)$" },
+        "priceTwd": { "type": "number", "description": "Equivalent price in TWD" },
+        "reason": { "type": "string", "description": "Reason for wanting to buy", "maxLength": 400 },
+        "category": { "type": "string", "description": "Channel category", "pattern": "^(food|tech|fashion|big_impulse|tiny_absurd|lifestyle)$" },
+        "durationHours": { "type": "integer", "description": "Voting window in hours" },
+        "expiresAt": { "type": "integer", "description": "Voting deadline in unix epoch ms" },
+        "createdAt": { "type": "integer", "description": "Creation time in unix epoch ms" },
+        "approveCount": { "type": "integer", "description": "Number of approve votes" },
+        "rejectCount": { "type": "integer", "description": "Number of reject votes" },
+        "watcherCount": { "type": "integer", "description": "Number of spectators watching" },
+        "aiVerdict": { "type": "string", "description": "Smart sassy judge preliminary commentary", "maxLength": 240 },
+        "aiTone": { "type": "string", "description": "Preliminary tone tag", "pattern": "^(roast|approve_lean|warning|absurd)$" },
+        "priceComparison": { "type": "string", "description": "Relatable everyday unit conversion", "maxLength": 120 },
+        "resisted": { "type": "boolean", "description": "Whether the author confirmed resisting the purchase" },
+        "featured": { "type": "boolean", "description": "Whether highlighted in Featured channel" }
+      },
+      "required": [
+        "ownerId", "authorAlias", "title", "price", "currency", "priceTwd",
+        "reason", "category", "durationHours", "expiresAt", "createdAt",
+        "approveCount", "rejectCount", "watcherCount", "aiVerdict", "aiTone",
+        "priceComparison", "resisted", "featured"
+      ]
+    },
+    "Vote": {
+      "title": "Judge Vote",
+      "description": "One-per-user ruling on an approval request with optional judge remark",
+      "type": "object",
+      "properties": {
+        "requestId": { "type": "string", "description": "Target request document ID", "maxLength": 128 },
+        "ownerId": { "type": "string", "description": "Voter Firebase Auth UID", "maxLength": 128 },
+        "voterAlias": { "type": "string", "description": "Anonymous voter alias", "maxLength": 32 },
+        "decision": { "type": "string", "description": "Ruling outcome", "pattern": "^(approve|reject)$" },
+        "comment": { "type": "string", "description": "Optional witty judge remark", "maxLength": 160 },
+        "createdAt": { "type": "integer", "description": "Unix epoch ms" }
+      },
+      "required": ["requestId", "ownerId", "voterAlias", "decision", "comment", "createdAt"]
+    },
+    "Watch": {
+      "title": "Spectator Watch",
+      "description": "Tracks a user watching an approval request",
+      "type": "object",
+      "properties": {
+        "requestId": { "type": "string", "description": "Target request document ID", "maxLength": 128 },
+        "ownerId": { "type": "string", "description": "Watcher Firebase Auth UID", "maxLength": 128 },
+        "createdAt": { "type": "integer", "description": "Unix epoch ms" }
+      },
+      "required": ["requestId", "ownerId", "createdAt"]
+    },
+    "ApprovalGroup": {
+      "title": "Private Approval Group",
+      "description": "Invite-only group for friends, couples, or roommates to review purchases",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "Creator UID", "maxLength": 128 },
+        "name": { "type": "string", "description": "Group name", "maxLength": 40 },
+        "description": { "type": "string", "description": "Group rules or bio", "maxLength": 160 },
+        "inviteCode": { "type": "string", "description": "8-char uppercase invite code", "pattern": "^[A-Z0-9]{8}$" },
+        "lastJoinProof": { "type": "string", "description": "Caller-bound join proof ({uid}:{inviteCode}) or empty string", "maxLength": 160 },
+        "memberIds": { "type": "array", "description": "Member UIDs (max 50)" },
+        "createdAt": { "type": "integer", "description": "Unix epoch ms" }
+      },
+      "required": ["ownerId", "name", "description", "inviteCode", "lastJoinProof", "memberIds", "createdAt"]
+    },
+    "GroupInvite": {
+      "title": "Group Invite Lookup",
+      "description": "Maps an exact 8-character invite code to a private group without allowing list enumeration",
+      "type": "object",
+      "properties": {
+        "groupId": { "type": "string", "description": "Target group ID", "maxLength": 128 },
+        "groupName": { "type": "string", "description": "Group display name", "maxLength": 40 },
+        "ownerId": { "type": "string", "description": "Creator UID", "maxLength": 128 },
+        "createdAt": { "type": "integer", "description": "Unix epoch ms" }
+      },
+      "required": ["groupId", "groupName", "ownerId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "Per-user private stats, alias, and rank progress"
+    },
+    "/requests/{requestId}": {
+      "schema": "ApprovalRequest",
+      "description": "Public plaza purchase approval requests"
+    },
+    "/votes/{voteId}": {
+      "schema": "Vote",
+      "description": "Public plaza votes keyed by {requestId}_{userId}"
+    },
+    "/watches/{watchId}": {
+      "schema": "Watch",
+      "description": "Spectator watch records keyed by {requestId}_{userId}"
+    },
+    "/groups/{groupId}": {
+      "schema": "ApprovalGroup",
+      "description": "Private friend/family approval groups"
+    },
+    "/groupInvites/{inviteCode}": {
+      "schema": "GroupInvite",
+      "description": "Exact-match invite code lookup for joining private groups"
+    },
+    "/groups/{groupId}/requests/{requestId}": {
+      "schema": "ApprovalRequest",
+      "description": "Private purchase approval requests scoped to a group"
+    },
+    "/groups/{groupId}/votes/{voteId}": {
+      "schema": "Vote",
+      "description": "Private votes scoped to a group keyed by {requestId}_{userId}"
+    }
+  }
+}

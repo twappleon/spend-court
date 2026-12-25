@@ -1,0 +1,26 @@
+# Dependencies & build output
+node_modules/
+dist/
+
+# Environment & logs
+.env*
+*.log
+.DS_Store
+
+# VM home directory files (prevent committing host dotfiles or uploads)
+.android/
+.bash_history
+.bash_logout
+.bashrc
+.bun/
+.cache/
+.config/
+.gemini/
+.gitconfig
+.gradle/
+.local/
+.npm/
+.profile
+.ssh/
+.wget-hsts
+upload/

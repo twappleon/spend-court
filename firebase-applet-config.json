@@ -1,0 +1,11 @@
+{
+  "apiKey": "AIzaSyDg4F7SOVpFFacHazJOPR9JdNkA-v0Utcg",
+  "appId": "1:642103964820:web:60746e55d2f3133e99b081",
+  "authDomain": "starry-vehicle-v3zd3.firebaseapp.com",
+  "messagingSenderId": "642103964820",
+  "projectId": "starry-vehicle-v3zd3",
+  "projectNumber": "642103964820",
+  "storageBucket": "starry-vehicle-v3zd3.firebasestorage.app",
+  "version": "2",
+  "firestoreDatabaseId": "wallet-judge-db"
+}
