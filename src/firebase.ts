@@ -18,15 +18,27 @@ function isIosStandalonePwa(): boolean {
   return Boolean(mq || iosStandalone);
 }
 
+const runtimeGaId =
+  typeof window !== 'undefined'
+    ? (window as Window & { __SPEND_COURT_GA_ID__?: string }).__SPEND_COURT_GA_ID__ || ''
+    : '';
+const configMeasurementId =
+  'measurementId' in firebaseConfig && typeof firebaseConfig.measurementId === 'string'
+    ? firebaseConfig.measurementId
+    : '';
+
+export const activeMeasurementId = (runtimeGaId || configMeasurementId).trim();
+
 const effectiveConfig = {
   ...firebaseConfig,
+  ...(activeMeasurementId ? { measurementId: activeMeasurementId } : {}),
   authDomain:
     typeof window !== 'undefined' && window.location.hostname === 'spend-court.cloud.run'
       ? 'spend-court.cloud.run'
       : firebaseConfig.authDomain,
 };
 
-const app = initializeApp(effectiveConfig);
+export const app = initializeApp(effectiveConfig);
 
 const transportOptions = isIosStandalonePwa()
   ? { experimentalForceLongPolling: true }

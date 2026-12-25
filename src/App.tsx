@@ -89,6 +89,11 @@ import { AbsurdArcadeModal } from './components/AbsurdArcadeModal';
 import { RequestDetailModal } from './components/RequestDetailModal';
 import { WorkTimeInhibitorModal } from './components/WorkTimeInhibitorModal';
 import {
+  identifyAnalyticsUser,
+  trackEvent,
+  trackPageView,
+} from './services/analyticsService';
+import {
   formatWorkDuration,
   loadFrozenItems,
   loadSavedLifeItems,
@@ -188,6 +193,12 @@ export const App: React.FC = () => {
     const url = new URL(window.location.href);
     url.searchParams.set('case', req.id);
     window.history.replaceState({}, '', url.toString());
+    trackEvent('view_case_detail', {
+      case_id: req.id,
+      category: req.category,
+      is_sample: isSampleRequest(req),
+      price_twd: Math.round(req.priceTwd),
+    });
   }, []);
 
   const closeDetail = useCallback(() => {
@@ -199,7 +210,7 @@ export const App: React.FC = () => {
     }
   }, []);
 
-  // Dynamic SEO document title per active tab
+  // Dynamic SEO document title & Firebase Analytics page_view per active tab
   useEffect(() => {
     const tabTitles: Record<MainTab, string> = {
       plaza: '消費法庭 Spend Court — 買不買，開庭公審！',
@@ -207,6 +218,7 @@ export const App: React.FC = () => {
       profile: '我的判官檔案與守護戰績 — 消費法庭 Spend Court',
     };
     document.title = tabTitles[activeTab];
+    trackPageView(tabTitles[activeTab], `/${activeTab === 'plaza' ? '' : activeTab}`);
   }, [activeTab]);
 
   // Handle PWA & Chrome Extension deep links (?action=create&title=&price=&currency=, ?action=blind, ?action=worktime, ?case=<id>)
@@ -374,6 +386,7 @@ export const App: React.FC = () => {
       unsubMyVotes = null;
 
       setUser(u);
+      identifyAnalyticsUser(u?.uid ?? null);
       seenGroupIdsRef.current = null;
       if (!u) {
         setProfile(null);
@@ -638,6 +651,12 @@ export const App: React.FC = () => {
       groupId: request.groupId,
     });
     playGavelStamp();
+    trackEvent('cast_vote', {
+      decision,
+      has_comment: Boolean(comment.trim()),
+      is_sample: isSampleRequest(request),
+      is_group: Boolean(request.groupId),
+    });
     showToast(decision === 'approve' ? '⚖️ 已蓋章：准予購買！' : '⚖️ 已蓋章：駁回！幫對方守住荷包');
   };
 
@@ -669,6 +688,13 @@ export const App: React.FC = () => {
       ownerId: signedIn.uid,
       authorAlias: alias,
       ...data,
+    });
+    trackEvent('create_request', {
+      category: data.category,
+      currency: data.currency,
+      price: Math.round(data.price),
+      duration_hours: data.durationHours,
+      is_group: Boolean(data.groupId),
     });
     showToast(data.groupId ? '📝 已發送到私密群組！' : '📝 審批單已上廣場，坐等陪審團開審！');
   };
@@ -1230,9 +1256,33 @@ export const App: React.FC = () => {
               ))}
             </div>
 
+            {/* Sister Site Ecosystem Cross-Link */}
+            <a
+              href="https://regretradar.org/"
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => trackEvent('click_sister_site', { target: 'regretradar' })}
+              className="block rounded-2xl bg-[#FFF8D6] hover:bg-[#FFD43B]/60 border-2 border-[#18181B] px-3.5 py-2.5 transition-colors"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-xs font-black text-[#18181B]">
+                    🏝️ 姐妹免費社群：避雷島 RegretRadar
+                  </div>
+                  <p className="text-[11px] font-medium text-[#451A03] mt-0.5 leading-snug">
+                    買前不只投票！去看真人消費、轉職、租房、3C、理財 7～90 天真實結局與後悔指數 →
+                  </p>
+                </div>
+                <ExternalLink className="w-4 h-4 text-[#18181B] shrink-0" />
+              </div>
+            </a>
+
             <div className="pt-2 border-t border-dashed border-[#E5DAC2] flex items-center justify-between flex-wrap gap-2 text-[10px] font-bold text-[#71717A]">
               <span>© 消費法庭 Spend Court · spend-court.cloud.run</span>
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-3 flex-wrap">
+                <a href="/guide/impulse-shopping" className="hover:text-[#18181B] underline">
+                  防衝動指南
+                </a>
                 <a href="/llms.txt" className="hover:text-[#18181B] underline">
                   AI 摘要 (llms.txt)
                 </a>

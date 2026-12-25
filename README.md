@@ -25,8 +25,23 @@
 - **⚡ 極速盲審滑卡模式**：左滑冷靜駁回、右滑准予購買，像滑交友軟體一樣快速審案。
 - **🔒 私密親友審批群**：產生專屬 8 碼邀請碼，讓情侶、室友與省錢搭子私下互審預算。
 - **📜 蓋章判決書海報**：Canvas 即時匯出高解析度復古判決書 PNG，一鍵分享到 Threads、IG、LINE。
+- **⏱️ 衝動購物抑制器 · 生命工時機（附 Chrome 外掛）**：設定個人月薪／時薪（純本機儲存），把商品價格換算成賣命上班天數與本月燃燒比例；支援 24h～7 天購物冷凍庫、救回生命戰績，並內建可下載的 [Manifest V3 Chrome 擴充套件](./chrome-extension/)（逛蝦皮／momo／PChome／Amazon 自動顯示工時並一鍵送公審）。
 - **📱 完整 PWA 行動體驗**：支援 iOS Safari「加入主畫面」與 Android Chrome 一鍵安裝、防誤觸雙指縮放與開庭推播通知。
-- **🔍 全方位 SEO ＋ AI 搜尋優化（GEO／AEO）**：伺服器端語意預渲染（SSR HTML）、動態多頁 `/sitemap.xml`、單案動態 OG／`DiscussionForumPosting`、`/llms.txt` & `/llms-full.txt` 與 IndexNow 自動推播索引。
+- **🔍 全方位 SEO ＋ AI 搜尋優化（GEO／AEO）**：伺服器端語意預渲染（SSR HTML）、4 篇長尾防衝動指南頁、動態多頁 `/sitemap.xml`、單案動態 OG／`DiscussionForumPosting`、`/llms.txt` & `/llms-full.txt` 與 IndexNow 自動推播索引。
+
+## 🏝️ 姐妹免費工具生態系（Rational Decision Ecosystem）
+
+| 服務 | 定位與解決痛點 | 免費入口 |
+| :--- | :--- | :--- |
+| **⚖️ 消費法庭 Spend Court**（敗家法庭） | **下單前 3 分鐘冷靜**：匿名陪審團限時投票、珍奶與上班工時換算、立體擲筊、月底乞丐超人指數、Chrome 購物抑制外掛 | [https://spend-court.cloud.run](https://spend-court.cloud.run) |
+| **🏝️ 避雷島 RegretRadar** | **買前查真人長期後悔結局**：消費、工作轉職、租房、3C、理財 7～90 天回報結局、後悔指數、業配揭露與真人經驗驗證 | [https://regretradar.org/](https://regretradar.org/) |
+
+## 📚 防衝動與理性消費指南
+
+- [衝動消費怎麼辦？下單前冷靜 3 分鐘的實用方法](https://spend-court.cloud.run/guide/impulse-shopping)
+- [買不買投票網站：讓網友幫你決定要不要買](https://spend-court.cloud.run/guide/buy-or-not-vote)
+- [省錢方法：月底不吃土的 5 個實用技巧](https://spend-court.cloud.run/guide/save-money-tips)
+- [錢包判官台灣版：免微信的買不買公審網站](https://spend-court.cloud.run/guide/wallet-judge-taiwan)
 
 ## 🛠️ 本地開發與建置
 
@@ -49,3 +64,4 @@ npm start
 - **AI 知識摘要檔**：[`https://spend-court.cloud.run/llms.txt`](https://spend-court.cloud.run/llms.txt)
 - **完整 AI 知識庫**：[`https://spend-court.cloud.run/llms-full.txt`](https://spend-court.cloud.run/llms-full.txt)
 - **動態網站地圖**：[`https://spend-court.cloud.run/sitemap.xml`](https://spend-court.cloud.run/sitemap.xml)
+- **Chrome 衝動抑制外掛下載**：[`spend-court-pausebuy-extension.zip`](https://spend-court.cloud.run/downloads/spend-court-pausebuy-extension.zip)

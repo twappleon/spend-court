@@ -3,6 +3,7 @@ import { Gavel, RotateCcw, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
 import type { ApprovalRequest, VoteDecision } from '../types';
 import { castMoonBlocks, formatMoney, type MoonBlockResult } from '../utils/judgeEngine';
 import { playTempleChime, playWoodBlockClack } from '../utils/soundEffects';
+import { trackEvent } from '../services/analyticsService';
 
 interface MoonBlockModalProps {
   request: ApprovalRequest;
@@ -117,6 +118,10 @@ export const MoonBlockModal: React.FC<MoonBlockModalProps> = ({
       const outcome = castMoonBlocks(request, nextAttempt);
       setResult(outcome);
       setTossing(false);
+      trackEvent('toss_moon_blocks', {
+        result_type: outcome.type,
+        attempt_count: nextAttempt,
+      });
       if (outcome.type === 'li' || outcome.type === 'sheng') {
         playTempleChime(muted);
       }

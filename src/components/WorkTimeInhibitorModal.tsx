@@ -22,6 +22,7 @@ import {
   type WageProfile,
 } from '../services/workTimeService';
 import { playGavelStamp, playTempleChime } from '../utils/soundEffects';
+import { trackEvent } from '../services/analyticsService';
 
 interface WorkTimeInhibitorModalProps {
   wage: WageProfile;
@@ -143,6 +144,7 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
   const handleSaveWage = () => {
     onUpdateWage(activeWage);
     setEditingWage(false);
+    trackEvent('worktime_save_wage', { mode: activeWage.mode, currency: activeWage.currency });
     flashMsg('✅ 個人薪資已存於本機，全站案件將自動換算成你的生命工時！');
   };
 
@@ -167,6 +169,10 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
       savedAt: Date.now(),
     });
     playTempleChime(false);
+    trackEvent('worktime_skip_and_save', {
+      price_twd: Math.round(priceTwd),
+      work_minutes: cost.totalMinutes,
+    });
     setItemTitle('');
     flashMsg(`🛡️ 太強了！直接救回 ${cost.fullLabel} 生命＋${formatMoney(numericPrice, itemCurrency)}！`);
   };
@@ -188,6 +194,10 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
       waitHours,
     });
     playGavelStamp();
+    trackEvent('worktime_freeze_item', {
+      wait_hours: waitHours,
+      price_twd: Math.round(priceTwd),
+    });
     setItemTitle('');
     flashMsg(`🧊 已送進冷凍庫 ${waitHours} 小時！時間到再看你還想不想買。`);
   };
@@ -725,6 +735,7 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
                 <a
                   href="/downloads/spend-court-pausebuy-extension.zip"
                   download="spend-court-pausebuy-extension.zip"
+                  onClick={() => trackEvent('download_chrome_extension')}
                   className="w-full py-3 rounded-full bg-[#00A878] hover:bg-[#008F66] border-2 border-[#18181B] shadow-[3px_3px_0_#18181B] text-white text-xs font-black inline-flex items-center justify-center gap-2"
                 >
                   <Download className="w-4 h-4" />
