@@ -18,13 +18,13 @@ import {
 } from 'lucide-react';
 import type { ApprovalRequest, CurrencyCode, VoteDecision, VoteRecord } from '../types';
 import {
-  CATEGORIES,
-  PRESET_REMARKS,
   formatMoney,
   formatRemaining,
   formatRelativeTime,
   fromTwd,
+  getCategoryMeta,
   getExtraRoasts,
+  getPresetRemarks,
   getVerdictStatus,
 } from '../utils/judgeEngine';
 import { isSampleRequest } from './RequestCard';
@@ -39,6 +39,7 @@ import {
   trackMonetizeClick,
   trackPriceCompareClick,
 } from '../utils/monetization';
+import { useI18n } from '../i18n';
 
 interface RequestDetailModalProps {
   request: ApprovalRequest;
@@ -59,27 +60,6 @@ interface RequestDetailModalProps {
   onEnsureAllRemarks?: (requestId: string) => void;
 }
 
-const REACTION_ITEMS = [
-  { id: 'lol', emoji: '🤣', label: '笑死' },
-  { id: 'real', emoji: '😱', label: '太真實' },
-  { id: 'calm', emoji: '✋', label: '快冷靜' },
-  { id: 'fire', emoji: '🔥', label: '幫推坑' },
-] as const;
-
-type ReactionId = (typeof REACTION_ITEMS)[number]['id'];
-
-function computeBaseReactions(req: ApprovalRequest): Record<ReactionId, number> {
-  const seed = req.id.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
-  const total = req.approveCount + req.rejectCount;
-  if (total === 0) return { lol: 0, real: 0, calm: 0, fire: 0 };
-  return {
-    lol: Math.max(1, Math.round(total * 0.42) + (seed % 7)),
-    real: Math.max(1, Math.round(total * 0.28) + ((seed >> 1) % 5)),
-    calm: Math.max(0, Math.round(req.rejectCount * 0.35)),
-    fire: Math.max(0, Math.round(req.approveCount * 0.32)),
-  };
-}
-
 export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
   request,
   displayCurrency,
@@ -98,32 +78,62 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
   onDelete,
   onEnsureAllRemarks,
 }) => {
+  const { lang, dict, t } = useI18n();
   const [draftDecision, setDraftDecision] = useState<VoteDecision | null>(null);
   const [comment, setComment] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [roastIndex, setRoastIndex] = useState(0);
-  const [myReactions, setMyReactions] = useState<Record<ReactionId, boolean>>({
-    lol: false,
-    real: false,
-    calm: false,
-    fire: false,
-  });
-  const [likedRemarkIds, setLikedRemarkIds] = useState<Record<string, boolean>>({});
   const [showMoonModal, setShowMoonModal] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [myReactions, setMyReactions] = useState<Record<string, boolean>>({});
+  const [likedRemarkIds, setLikedRemarkIds] = useState<Record<string, boolean>>({});
 
-  // Lazily fetch all remarks for this single case only when detail opens
   useEffect(() => {
-    if (!isPrivateGroup && onEnsureAllRemarks) {
-      onEnsureAllRemarks(request.id);
-    }
-  }, [request.id, isPrivateGroup, onEnsureAllRemarks]);
+    onEnsureAllRemarks?.(request.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [request.id]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !showMoonModal) onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose, showMoonModal]);
 
   const isSample = isSampleRequest(request);
-  const isPlotTwist = request.id.startsWith('seed_twist_');
-  const verdict = getVerdictStatus(request);
-  const remaining = formatRemaining(request.expiresAt);
-  const cat = CATEGORIES[request.category] ?? CATEGORIES.lifestyle;
+  const isPlotTwist = request.id.startsWith('seed_twist_') || request.id.endsWith('_catbox');
+  const verdict = getVerdictStatus(request, lang);
+  const remaining = formatRemaining(request.expiresAt, lang);
+  const cat = getCategoryMeta(request.category, lang);
+  const presets = getPresetRemarks(lang);
+  const extraRoasts = useMemo(() => getExtraRoasts(request, lang), [request, lang]);
+  const activeRoast = extraRoasts[roastIndex % extraRoasts.length] ?? request.aiVerdict;
+
+  const reactionItems = useMemo(
+    () => [
+      { id: 'lol', emoji: '🤣', label: dict.reactions.lol },
+      { id: 'real', emoji: '😱', label: dict.reactions.real },
+      { id: 'calm', emoji: '✋', label: dict.reactions.calm },
+      { id: 'fire', emoji: '🔥', label: dict.reactions.fire },
+    ],
+    [dict]
+  );
+
+  const baseReactions = useMemo(() => {
+    let seed = 0;
+    for (let i = 0; i < request.id.length; i++) {
+      seed = (seed * 31 + request.id.charCodeAt(i)) % 97;
+    }
+    const factor = Math.max(1, Math.floor(verdict.totalVotes / 4));
+    return {
+      lol: (seed % 7) + factor,
+      real: ((seed * 3) % 6) + Math.floor(factor * 0.7),
+      calm: Math.max(0, Math.floor(request.rejectCount * 0.4)),
+      fire: Math.max(0, Math.floor(request.approveCount * 0.4)),
+    } as Record<string, number>;
+  }, [request.id, request.approveCount, request.rejectCount, verdict.totalVotes]);
+
   const remarksWithText = useMemo(
     () =>
       [...votes]
@@ -132,13 +142,9 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
     [votes]
   );
 
-  const roastPool = useMemo(() => getExtraRoasts(request), [request]);
-  const activeRoast = roastPool[roastIndex % roastPool.length];
-  const baseReactions = useMemo(() => computeBaseReactions(request), [request]);
-
   const showConverted = displayCurrency !== request.currency;
   const convertedPrice = showConverted ? fromTwd(request.priceTwd, displayCurrency) : null;
-  const avatarChar = request.authorAlias.slice(0, 1) || '理';
+  const avatarChar = request.authorAlias.slice(0, 1).toUpperCase() || '⚖️';
 
   const handleConfirmVote = async () => {
     if (!draftDecision || submitting) return;
@@ -163,6 +169,9 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
     }
   };
 
+  const compound10yTwd = computeTenYearCompound(request.priceTwd);
+  const compoundDisplay = formatMoney(fromTwd(compound10yTwd, displayCurrency), displayCurrency, lang);
+
   return (
     <>
       <div
@@ -177,7 +186,7 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
           <div className="px-4 py-3.5 bg-[#FFD43B] border-b-2 border-[#18181B] flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2 min-w-0">
               <span className="px-2 py-0.5 rounded-lg bg-[#18181B] text-[#FFD43B] text-[10px] font-black shrink-0">
-                案件詳情
+                {t('detailModalTitle')}
               </span>
               <h2 className="text-sm font-black text-[#18181B] truncate">{request.title}</h2>
             </div>
@@ -188,16 +197,15 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
                   type="button"
                   onClick={() => void handleCopyCaseLink()}
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white border-2 border-[#18181B] text-[11px] font-black text-[#18181B] hover:bg-[#E6FAF3] cursor-pointer whitespace-nowrap"
-                  title="複製本案專屬連結"
                 >
                   {copiedLink ? <Check className="w-3.5 h-3.5 text-[#00A878]" /> : <Link2 className="w-3.5 h-3.5" />}
-                  <span>{copiedLink ? '已複製' : '複製連結'}</span>
+                  <span>{copiedLink ? t('copiedLink') : t('copyCaseLink')}</span>
                 </button>
               )}
               <button
                 type="button"
                 onClick={onClose}
-                aria-label="關閉案件詳情"
+                aria-label={t('close')}
                 className="w-8 h-8 rounded-full bg-white border-2 border-[#18181B] text-[#18181B] flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -207,514 +215,510 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
 
           {/* Scrollable Detail Content */}
           <div className="overflow-y-auto overflow-x-hidden p-4 space-y-3.5">
-          {/* Author + Watch Row */}
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-10 h-10 rounded-2xl bg-[#FFD43B] border-2 border-[#18181B] text-[#18181B] flex items-center justify-center font-black text-sm shrink-0 shadow-[2px_2px_0_#18181B]">
-                {avatarChar}
-              </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="text-sm font-black text-[#18181B] truncate">
-                    {request.authorAlias}
-                  </span>
-                  {isSample && (
-                    <span className="px-1.5 py-0.5 rounded-md bg-[#F4F4F5] border border-[#A1A1AA] text-[#52525B] text-[10px] font-black">
-                      範例
-                    </span>
-                  )}
-                  {isPlotTwist && (
-                    <span className="px-1.5 py-0.5 rounded-md bg-[#FF4D3D] text-white text-[10px] font-black">
-                      🤯 神反轉
-                    </span>
-                  )}
-                  {request.featured && !isPlotTwist && (
-                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-[#FFD43B] border border-[#18181B] text-[#18181B] text-[10px] font-black">
-                      <Sparkles className="w-2.5 h-2.5" /> 精選
-                    </span>
-                  )}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-10 h-10 rounded-2xl bg-[#FFD43B] border-2 border-[#18181B] text-[#18181B] flex items-center justify-center font-black text-sm shrink-0 shadow-[2px_2px_0_#18181B]">
+                  {avatarChar}
                 </div>
-                <div className="text-[11px] font-semibold text-[#71717A] mt-0.5">
-                  {formatRelativeTime(request.createdAt)} · {cat.emoji} {cat.label}
-                </div>
-              </div>
-            </div>
-
-            {!isPrivateGroup && onToggleWatch && (
-              <button
-                type="button"
-                onClick={() => void onToggleWatch(request)}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border-2 border-[#18181B] text-xs font-black cursor-pointer shrink-0 ${
-                  isWatching
-                    ? 'bg-[#2563EB] text-white shadow-[2px_2px_0_#18181B]'
-                    : 'bg-[#EFF6FF] text-[#1D4ED8]'
-                }`}
-              >
-                <Eye className="w-3.5 h-3.5" />
-                <span>{isWatching ? '吃瓜中' : '圍觀'}</span>
-                {request.watcherCount > 0 && (
-                  <span className="tabular-nums">{request.watcherCount}</span>
-                )}
-              </button>
-            )}
-          </div>
-
-          {/* Full Item Poster Card */}
-          <div className="rounded-2xl bg-white border-2 border-[#18181B] shadow-[3px_3px_0_#18181B] p-4 space-y-3">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0 flex-1">
-                <h3 className="text-xl font-black text-[#18181B] leading-snug break-words">
-                  {request.title}
-                </h3>
-                <div className="mt-2 flex items-center gap-2 flex-wrap">
-                  <span className="inline-block px-3 py-0.5 rounded-xl bg-[#FF4D3D] border-2 border-[#18181B] shadow-[2px_2px_0_#18181B] text-2xl font-black text-white tabular-nums">
-                    {formatMoney(request.price, request.currency)}
-                  </span>
-                  {showConverted && convertedPrice !== null && (
-                    <span className="text-xs font-bold text-[#71717A] tabular-nums">
-                      ≈ {formatMoney(convertedPrice, displayCurrency)}
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-sm font-black text-[#18181B] truncate">
+                      {request.authorAlias}
                     </span>
-                  )}
+                    {isSample && (
+                      <span className="px-1.5 py-0.5 rounded-md bg-[#F4F4F5] border border-[#A1A1AA] text-[#52525B] text-[10px] font-black">
+                        {t('sampleBadge')}
+                      </span>
+                    )}
+                    {isPlotTwist && (
+                      <span className="px-1.5 py-0.5 rounded-md bg-[#FF4D3D] text-white text-[10px] font-black">
+                        🤯 {t('twistBadge')}
+                      </span>
+                    )}
+                    {request.featured && !isPlotTwist && (
+                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-[#FFD43B] border border-[#18181B] text-[#18181B] text-[10px] font-black">
+                        <Sparkles className="w-2.5 h-2.5" /> {t('featuredBadge')}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] font-semibold text-[#71717A] mt-0.5">
+                    {formatRelativeTime(request.createdAt, lang)} · {cat.emoji} {cat.label}
+                  </div>
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => onOpenPoster(request, remarksWithText[0]?.comment)}
-                className="px-2.5 py-2 rounded-xl bg-[#FFFBF2] border-2 border-[#18181B] shadow-[2px_2px_0_#18181B] text-[#18181B] hover:bg-[#FFD43B] text-[11px] font-black inline-flex items-center gap-1 shrink-0 cursor-pointer"
-                title="生成蓋章判決書海報"
-              >
-                <Share2 className="w-3.5 h-3.5" />
-                判決書
-              </button>
-            </div>
-
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#FFD43B]/45 border border-[#18181B]/25 text-xs text-[#18181B] font-bold">
-                <span>🧋</span>
-                <span>{request.priceComparison}</span>
-              </div>
-              {wageProfile?.configured ? (
+              {!isPrivateGroup && onToggleWatch && (
                 <button
                   type="button"
-                  onClick={() => onOpenWorkTime?.()}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#18181B] text-[#FFD43B] text-xs font-black tabular-nums cursor-pointer"
-                  title="點此調整你的個人薪資設定"
+                  onClick={() => void onToggleWatch(request)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border-2 border-[#18181B] text-xs font-black cursor-pointer shrink-0 ${
+                    isWatching
+                      ? 'bg-[#2563EB] text-white shadow-[2px_2px_0_#18181B]'
+                      : 'bg-[#EFF6FF] text-[#1D4ED8]'
+                  }`}
                 >
-                  <span>⏱️</span>
-                  <span>
-                    換你要上班 {computeWorkCost(request.priceTwd, wageProfile).fullLabel}
-                  </span>
+                  <Eye className="w-3.5 h-3.5" />
+                  <span>{isWatching ? t('watchingBtn') : t('watchBtn')}</span>
+                  {request.watcherCount > 0 && (
+                    <span className="tabular-nums">{request.watcherCount}</span>
+                  )}
                 </button>
-              ) : onOpenWorkTime ? (
-                <button
-                  type="button"
-                  onClick={onOpenWorkTime}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#E6FAF3] border border-[#18181B] text-[#006B4C] text-xs font-black cursor-pointer hover:bg-[#FFD43B] hover:text-[#18181B]"
-                >
-                  <span>⏱️</span>
-                  <span>換算我要上班多久？</span>
-                </button>
-              ) : null}
+              )}
             </div>
 
-            <div className="pt-2.5 border-t-2 border-dashed border-[#E5DAC2] flex items-start gap-2 text-sm leading-relaxed min-w-0">
-              <span className="px-1.5 py-0.5 rounded bg-[#18181B] text-[#FFD43B] text-[10px] font-black shrink-0 mt-1">
-                理由
-              </span>
-              <p className="min-w-0 flex-1 text-[#18181B] font-medium break-words">{request.reason}</p>
-            </div>
-
-            {/* Interactive Sassy Roast Box */}
-            <div className="rounded-xl bg-[#FFF8D6] border-2 border-[#18181B] px-3 py-2.5 flex items-start justify-between gap-2">
-              <div className="flex items-start gap-2 min-w-0 flex-1">
-                <Scale className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5" />
-                <p className="min-w-0 flex-1 text-xs text-[#18181B] leading-relaxed font-medium break-words">
-                  <span className="font-black text-[#B45309]">
-                    {roastIndex === 0 ? '毒舌初審：' : `追加吐槽 #${roastIndex}：`}
-                  </span>
-                  {activeRoast}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setRoastIndex((i) => i + 1)}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white hover:bg-[#FFD43B] text-[10px] font-black text-[#18181B] border-2 border-[#18181B] shrink-0 whitespace-nowrap cursor-pointer"
-              >
-                <RefreshCw className="w-2.5 h-2.5" />
-                再嘴一句
-              </button>
-            </div>
-          </div>
-
-          {/* Interactive Playground: Comedy Reactions + Animated Red-Seal Moon Blocks */}
-          <div className="rounded-2xl bg-white border-2 border-[#18181B] p-3 space-y-2.5">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                {REACTION_ITEMS.map((item) => {
-                  const active = myReactions[item.id];
-                  const count = baseReactions[item.id] + (active ? 1 : 0);
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() =>
-                        setMyReactions((prev) => ({ ...prev, [item.id]: !prev[item.id] }))
-                      }
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold border-2 transition-all active:scale-95 cursor-pointer ${
-                        active
-                          ? 'bg-[#FFD43B] border-[#18181B] text-[#18181B] shadow-[2px_2px_0_#18181B]'
-                          : 'bg-[#FFFBF2] border-[#E5DAC2] text-[#3F3F46] hover:border-[#18181B]'
-                      }`}
-                    >
-                      <span>{item.emoji}</span>
-                      <span>{item.label}</span>
-                      {count > 0 && <span className="tabular-nums opacity-85">{count}</span>}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setShowMoonModal(true)}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-black border-2 border-[#18181B] bg-[#FFF0EE] text-[#D62828] shadow-[2px_2px_0_#18181B] hover:bg-[#FFD43B] hover:text-[#18181B] shrink-0 whitespace-nowrap cursor-pointer"
-              >
-                <span>🙏</span>
-                <span>擲筊問天意</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Vote Progress & Actions */}
-          <div className="rounded-2xl bg-white border-2 border-[#18181B] p-3.5 space-y-3">
-            <div>
-              <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-[#71717A] mb-1">
-                <span className="inline-flex items-center gap-1 min-w-0 truncate">
-                  {verdict.totalVotes >= 20 && <Flame className="w-3.5 h-3.5 text-[#FF4D3D] shrink-0" />}
-                  {isSample ? '範例試玩單' : `多人審批 · ${request.durationHours} 小時結案`}
-                </span>
-                <span className={`shrink-0 ${remaining.expired ? 'text-[#FF4D3D] font-black' : 'text-[#B45309] font-bold'}`}>
-                  {remaining.label}
-                </span>
-              </div>
-
-              <div className="flex items-center justify-between gap-2 text-xs mb-1.5 tabular-nums">
-                <span className="font-black text-[#18181B] min-w-0">
-                  已有 {verdict.totalVotes} 人表態
-                  {verdict.totalVotes > 0 && (
-                    <span className="ml-1 text-[11px] font-bold text-[#71717A]">
-                      （准 {verdict.approvePct}% / 駁 {100 - verdict.approvePct}%）
+            {/* Full Item Poster Card */}
+            <div className="rounded-2xl bg-white border-2 border-[#18181B] shadow-[3px_3px_0_#18181B] p-4 space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-xl font-black text-[#18181B] leading-snug break-words">
+                    {request.title}
+                  </h3>
+                  <div className="mt-2 flex items-center gap-2 flex-wrap">
+                    <span className="inline-block px-3 py-0.5 rounded-xl bg-[#FF4D3D] border-2 border-[#18181B] shadow-[2px_2px_0_#18181B] text-2xl font-black text-white tabular-nums">
+                      {formatMoney(request.price, request.currency, lang)}
                     </span>
-                  )}
-                </span>
-                <span className="text-[11px] font-black px-2 py-0.5 rounded-md border border-[#18181B] bg-[#FFFBF2] shrink-0 whitespace-nowrap">
-                  {verdict.stampText}
-                </span>
-              </div>
+                    {showConverted && convertedPrice !== null && (
+                      <span className="text-xs font-bold text-[#71717A] tabular-nums">
+                        ≈ {formatMoney(convertedPrice, displayCurrency, lang)}
+                      </span>
+                    )}
+                  </div>
+                </div>
 
-              <div className="h-3 w-full rounded-full bg-[#FFD9D4] border-2 border-[#18181B] overflow-hidden flex">
-                <div
-                  className="h-full bg-[#00A878] transition-all duration-500"
-                  style={{ width: `${verdict.totalVotes === 0 ? 50 : verdict.approvePct}%` }}
-                />
-              </div>
-            </div>
-
-            {userVote ? (
-              <div
-                className={`rounded-xl px-3.5 py-2.5 border-2 border-[#18181B] flex items-center justify-between gap-2 text-xs font-black ${
-                  userVote.decision === 'approve'
-                    ? 'bg-[#E6FAF3] text-[#006B4C]'
-                    : 'bg-[#FFF0EE] text-[#C81E1E]'
-                }`}
-              >
-                <span className="inline-flex items-center gap-1.5 min-w-0">
-                  {userVote.decision === 'approve' ? (
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  ) : (
-                    <XCircle className="w-4 h-4 shrink-0" />
-                  )}
-                  <span className="truncate">
-                    你已蓋章：{userVote.decision === 'approve' ? '通過（准予購買）' : '駁回（冷靜別買）'}
-                  </span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => onOpenPoster(request, userVote.comment || remarksWithText[0]?.comment)}
-                  className="underline cursor-pointer shrink-0 whitespace-nowrap"
-                >
-                  開判決書
-                </button>
-              </div>
-            ) : remaining.expired ? (
-              <div className="rounded-xl px-3.5 py-2.5 bg-[#F4F4F5] border-2 border-[#18181B] text-xs font-black flex items-center justify-between gap-2">
-                <span className="truncate">本案已結案 · {verdict.label}</span>
                 <button
                   type="button"
                   onClick={() => onOpenPoster(request, remarksWithText[0]?.comment)}
-                  className="text-[#00A878] underline cursor-pointer shrink-0 whitespace-nowrap"
+                  className="px-2.5 py-2 rounded-xl bg-[#FFFBF2] border-2 border-[#18181B] shadow-[2px_2px_0_#18181B] text-[#18181B] hover:bg-[#FFD43B] text-[11px] font-black inline-flex items-center gap-1 shrink-0 cursor-pointer"
                 >
-                  看判決書
+                  <Share2 className="w-3.5 h-3.5" />
+                  {t('posterBtn')}
                 </button>
               </div>
-            ) : (
-              <div>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setDraftDecision((d) => (d === 'approve' ? null : 'approve'))}
-                    className={`py-2.5 px-2 rounded-2xl border-2 border-[#18181B] shadow-[3px_3px_0_#18181B] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none text-sm font-black cursor-pointer ${
-                      draftDecision === 'approve'
-                        ? 'bg-[#007A57] text-[#FFD43B]'
-                        : 'bg-[#00A878] hover:bg-[#008F66] text-white'
-                    }`}
-                  >
-                    准買！通過 {request.approveCount}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDraftDecision((d) => (d === 'reject' ? null : 'reject'))}
-                    className={`py-2.5 px-2 rounded-2xl border-2 border-[#18181B] shadow-[3px_3px_0_#18181B] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none text-sm font-black cursor-pointer ${
-                      draftDecision === 'reject'
-                        ? 'bg-[#D92D20] text-[#FFD43B]'
-                        : 'bg-[#FF4D3D] hover:bg-[#E03A2B] text-white'
-                    }`}
-                  >
-                    冷靜！駁回 {request.rejectCount}
-                  </button>
-                </div>
 
-                {draftDecision && (
-                  <div className="mt-3 rounded-xl bg-[#FFFBF2] border-2 border-[#18181B] p-3 overflow-hidden">
-                    <div className="flex items-center justify-between gap-2 mb-2">
-                      <span className="text-xs font-black text-[#18181B] flex items-center gap-1 min-w-0">
-                        <Gavel className="w-3.5 h-3.5 text-[#00A878] shrink-0" />
-                        <span className="truncate">寫一句「判官一言」（選填）</span>
-                      </span>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#FFD43B]/45 border border-[#18181B]/25 text-xs text-[#18181B] font-bold">
+                  <span>🧋</span>
+                  <span>{request.priceComparison}</span>
+                </div>
+                {wageProfile?.configured ? (
+                  <button
+                    type="button"
+                    onClick={() => onOpenWorkTime?.()}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#18181B] text-[#FFD43B] text-xs font-black tabular-nums cursor-pointer"
+                  >
+                    <span>⏱️</span>
+                    <span>
+                      {t('workHoursLabel', {
+                        time: computeWorkCost(request.priceTwd, wageProfile, lang).fullLabel,
+                      })}
+                    </span>
+                  </button>
+                ) : onOpenWorkTime ? (
+                  <button
+                    type="button"
+                    onClick={onOpenWorkTime}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#E6FAF3] border border-[#18181B] text-[#006B4C] text-xs font-black cursor-pointer hover:bg-[#FFD43B] hover:text-[#18181B]"
+                  >
+                    <span>⏱️</span>
+                    <span>{t('calcWorkHoursCta')}</span>
+                  </button>
+                ) : null}
+              </div>
+
+              <div className="pt-2.5 border-t-2 border-dashed border-[#E5DAC2] flex items-start gap-2 text-sm leading-relaxed min-w-0">
+                <span className="px-1.5 py-0.5 rounded bg-[#18181B] text-[#FFD43B] text-[10px] font-black shrink-0 mt-1">
+                  {t('reasonTag')}
+                </span>
+                <p className="min-w-0 flex-1 text-[#18181B] font-medium break-words">{request.reason}</p>
+              </div>
+
+              {/* Interactive Sassy Roast Box */}
+              <div className="rounded-xl bg-[#FFF8D6] border-2 border-[#18181B] px-3 py-2.5 flex items-start justify-between gap-2">
+                <div className="flex items-start gap-2 min-w-0 flex-1">
+                  <Scale className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5" />
+                  <p className="min-w-0 flex-1 text-xs text-[#18181B] leading-relaxed font-medium break-words">
+                    <span className="font-black text-[#B45309]">
+                      {roastIndex === 0 ? t('roastInitial') : t('roastExtra', { n: roastIndex })}
+                    </span>
+                    {activeRoast}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setRoastIndex((i) => i + 1)}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white hover:bg-[#FFD43B] text-[10px] font-black text-[#18181B] border-2 border-[#18181B] shrink-0 whitespace-nowrap cursor-pointer"
+                >
+                  <RefreshCw className="w-2.5 h-2.5" />
+                  {t('roastMoreBtn')}
+                </button>
+              </div>
+            </div>
+
+            {/* Interactive Playground */}
+            <div className="rounded-2xl bg-white border-2 border-[#18181B] p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {reactionItems.map((item) => {
+                    const active = myReactions[item.id];
+                    const count = baseReactions[item.id] + (active ? 1 : 0);
+                    return (
                       <button
+                        key={item.id}
                         type="button"
-                        onClick={() => setDraftDecision(null)}
-                        className="text-[11px] font-bold text-[#71717A] shrink-0 cursor-pointer"
-                      >
-                        取消
-                      </button>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5 mb-2.5">
-                      {PRESET_REMARKS[draftDecision].map((preset) => (
-                        <button
-                          key={preset}
-                          type="button"
-                          onClick={() => setComment(preset)}
-                          className={`px-2.5 py-1 rounded-full text-[11px] font-bold border-2 text-left leading-snug cursor-pointer ${
-                            comment === preset
-                              ? 'bg-[#18181B] text-[#FFD43B] border-[#18181B]'
-                              : 'bg-white text-[#18181B] border-[#E5DAC2]'
-                          }`}
-                        >
-                          {preset}
-                        </button>
-                      ))}
-                    </div>
-                    <div className="flex items-center gap-2 min-w-0">
-                      <input
-                        type="text"
-                        maxLength={160}
-                        value={comment}
-                        onChange={(e) => setComment(e.target.value)}
-                        placeholder="寫句神吐槽或勸買金句…"
-                        className="flex-1 min-w-0 w-full rounded-xl bg-white border-2 border-[#18181B] px-3 py-2 text-xs text-[#18181B] focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        disabled={submitting}
-                        onClick={() => void handleConfirmVote()}
-                        className={`px-3.5 py-2 rounded-xl border-2 border-[#18181B] shadow-[2px_2px_0_#18181B] text-xs font-black text-white shrink-0 whitespace-nowrap cursor-pointer disabled:opacity-50 ${
-                          draftDecision === 'approve' ? 'bg-[#00A878]' : 'bg-[#FF4D3D]'
+                        onClick={() =>
+                          setMyReactions((prev) => ({ ...prev, [item.id]: !prev[item.id] }))
+                        }
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold border-2 transition-all active:scale-95 cursor-pointer ${
+                          active
+                            ? 'bg-[#FFD43B] border-[#18181B] text-[#18181B] shadow-[2px_2px_0_#18181B]'
+                            : 'bg-[#FFFBF2] border-[#E5DAC2] text-[#3F3F46] hover:border-[#18181B]'
                         }`}
                       >
-                        {submitting ? '蓋章中…' : '蓋章送出'}
+                        <span>{item.emoji}</span>
+                        <span>{item.label}</span>
+                        {count > 0 && <span className="tabular-nums opacity-85">{count}</span>}
                       </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Verdict-Gated Monetization Split:
-                - APPROVED -> Helpful 5-merchant price comparison (affiliate-prefix ready)
-                - REJECTED -> Never pushes buying! Reinforces saving with 10y ETF compound + RegretRadar */}
-            {verdict.type === 'approved' && (
-              <div className="pt-2.5 border-t border-dashed border-[#E5DAC2] space-y-1.5">
-                <div className="text-[11px] font-bold text-[#006B4C]">
-                  💡 陪審團多數准買了！至少別買貴，順手查一下歷史低價：
+                    );
+                  })}
                 </div>
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  {buildPriceCompareLinks(request.title).map((link) => (
+
+                <button
+                  type="button"
+                  onClick={() => setShowMoonModal(true)}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-black border-2 border-[#18181B] bg-[#FFF0EE] text-[#D62828] shadow-[2px_2px_0_#18181B] hover:bg-[#FFD43B] hover:text-[#18181B] shrink-0 whitespace-nowrap cursor-pointer"
+                >
+                  <span>🙏</span>
+                  <span>{t('moonBlockBtn')}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Vote Progress & Actions */}
+            <div className="rounded-2xl bg-white border-2 border-[#18181B] p-3.5 space-y-3">
+              <div>
+                <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-[#71717A] mb-1">
+                  <span className="inline-flex items-center gap-1 min-w-0 truncate">
+                    {verdict.totalVotes >= 20 && <Flame className="w-3.5 h-3.5 text-[#FF4D3D] shrink-0" />}
+                    {isSample ? t('sampleTrialLabel') : t('multiJudgeNote', { hours: request.durationHours })}
+                  </span>
+                  <span className={`shrink-0 ${remaining.expired ? 'text-[#FF4D3D] font-black' : 'text-[#B45309] font-bold'}`}>
+                    {remaining.label}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 text-xs mb-1.5 tabular-nums">
+                  <span className="font-black text-[#18181B] min-w-0">
+                    {t('votesSummary', { total: verdict.totalVotes })}
+                    {verdict.totalVotes > 0 && (
+                      <span className="ml-1 text-[11px] font-bold text-[#71717A]">
+                        ({t('approveShort', { pct: verdict.approvePct })} /{' '}
+                        {t('rejectShort', { pct: 100 - verdict.approvePct })})
+                      </span>
+                    )}
+                  </span>
+                  <span className="text-[11px] font-black px-2 py-0.5 rounded-md border border-[#18181B] bg-[#FFFBF2] shrink-0 whitespace-nowrap">
+                    {verdict.stampText}
+                  </span>
+                </div>
+
+                <div className="h-3 w-full rounded-full bg-[#FFD9D4] border-2 border-[#18181B] overflow-hidden flex">
+                  <div
+                    className="h-full bg-[#00A878] transition-all duration-500"
+                    style={{ width: `${verdict.totalVotes === 0 ? 50 : verdict.approvePct}%` }}
+                  />
+                </div>
+              </div>
+
+              {userVote ? (
+                <div
+                  className={`rounded-xl px-3.5 py-2.5 border-2 border-[#18181B] flex items-center justify-between gap-2 text-xs font-black ${
+                    userVote.decision === 'approve'
+                      ? 'bg-[#E6FAF3] text-[#006B4C]'
+                      : 'bg-[#FFF0EE] text-[#C81E1E]'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5 min-w-0">
+                    {userVote.decision === 'approve' ? (
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    ) : (
+                      <XCircle className="w-4 h-4 shrink-0" />
+                    )}
+                    <span className="truncate">
+                      {userVote.decision === 'approve' ? t('votedApproved') : t('votedRejected')}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onOpenPoster(request, userVote.comment || remarksWithText[0]?.comment)}
+                    className="underline cursor-pointer shrink-0 whitespace-nowrap"
+                  >
+                    {t('openPosterLink')}
+                  </button>
+                </div>
+              ) : remaining.expired ? (
+                <div className="rounded-xl px-3.5 py-2.5 bg-[#F4F4F5] border-2 border-[#18181B] text-xs font-black flex items-center justify-between gap-2">
+                  <span className="truncate">{t('caseClosed', { label: verdict.label })}</span>
+                  <button
+                    type="button"
+                    onClick={() => onOpenPoster(request, remarksWithText[0]?.comment)}
+                    className="text-[#00A878] underline cursor-pointer shrink-0 whitespace-nowrap"
+                  >
+                    {t('openPosterLink')}
+                  </button>
+                </div>
+              ) : (
+                <div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setDraftDecision((d) => (d === 'approve' ? null : 'approve'))}
+                      className={`py-2.5 px-2 rounded-2xl border-2 border-[#18181B] shadow-[3px_3px_0_#18181B] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none text-sm font-black cursor-pointer ${
+                        draftDecision === 'approve'
+                          ? 'bg-[#007A57] text-[#FFD43B]'
+                          : 'bg-[#00A878] hover:bg-[#008F66] text-white'
+                      }`}
+                    >
+                      {t('approveBtn', { n: request.approveCount })}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDraftDecision((d) => (d === 'reject' ? null : 'reject'))}
+                      className={`py-2.5 px-2 rounded-2xl border-2 border-[#18181B] shadow-[3px_3px_0_#18181B] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none text-sm font-black cursor-pointer ${
+                        draftDecision === 'reject'
+                          ? 'bg-[#D92D20] text-[#FFD43B]'
+                          : 'bg-[#FF4D3D] hover:bg-[#E03A2B] text-white'
+                      }`}
+                    >
+                      {t('rejectBtn', { n: request.rejectCount })}
+                    </button>
+                  </div>
+
+                  {draftDecision && (
+                    <div className="mt-3 rounded-xl bg-[#FFFBF2] border-2 border-[#18181B] p-3 overflow-hidden">
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <span className="text-xs font-black text-[#18181B] flex items-center gap-1 min-w-0">
+                          <Gavel className="w-3.5 h-3.5 text-[#00A878] shrink-0" />
+                          <span className="truncate">{t('writeRemarkTitle')}</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setDraftDecision(null)}
+                          className="text-[11px] font-bold text-[#71717A] shrink-0 cursor-pointer"
+                        >
+                          {t('cancel')}
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 mb-2.5">
+                        {presets[draftDecision].map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setComment(preset)}
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-bold border-2 text-left leading-snug cursor-pointer ${
+                              comment === preset
+                                ? 'bg-[#18181B] text-[#FFD43B] border-[#18181B]'
+                                : 'bg-white text-[#18181B] border-[#E5DAC2]'
+                            }`}
+                          >
+                            {preset}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <input
+                          type="text"
+                          maxLength={160}
+                          value={comment}
+                          onChange={(e) => setComment(e.target.value)}
+                          placeholder={t('remarkPlaceholder')}
+                          className="flex-1 min-w-0 w-full rounded-xl bg-white border-2 border-[#18181B] px-3 py-2 text-xs text-[#18181B] focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          disabled={submitting}
+                          onClick={() => void handleConfirmVote()}
+                          className={`px-3.5 py-2 rounded-xl border-2 border-[#18181B] shadow-[2px_2px_0_#18181B] text-xs font-black text-white shrink-0 whitespace-nowrap cursor-pointer disabled:opacity-50 ${
+                            draftDecision === 'approve' ? 'bg-[#00A878]' : 'bg-[#FF4D3D]'
+                          }`}
+                        >
+                          {submitting ? t('submittingVoteBtn') : t('submitVoteBtn')}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Verdict-Gated Monetization Split */}
+              {verdict.type === 'approved' && (
+                <div className="pt-2.5 border-t border-dashed border-[#E5DAC2] space-y-1.5">
+                  <div className="text-[11px] font-bold text-[#006B4C]">
+                    {t('approvedCompareTitle')}
+                  </div>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {buildPriceCompareLinks(request.title, lang).map((link) => (
+                      <a
+                        key={link.id}
+                        href={link.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() =>
+                          trackPriceCompareClick(
+                            link.id,
+                            request.id,
+                            request.priceTwd,
+                            link.isAffiliate
+                          )
+                        }
+                        className="px-2.5 py-1 rounded-full bg-[#FFFBF2] hover:bg-[#FFD43B] border border-[#18181B] text-[11px] font-black text-[#18181B] transition-colors"
+                      >
+                        🔎 {link.label} →
+                      </a>
+                    ))}
+                  </div>
+                  {hasActiveAffiliatePrefix() && (
+                    <div className="text-[10px] font-medium text-[#71717A]">
+                      {t('affiliateDisclosure')}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {verdict.type === 'rejected' && (
+                <div className="pt-2.5 border-t border-dashed border-[#E5DAC2] space-y-1.5">
+                  <div className="text-[11px] font-bold text-[#9A3412]">
+                    {t('rejectedCompoundTitle')}{' '}
+                    <strong className="text-[#008F66] tabular-nums">{compoundDisplay}</strong>
+                  </div>
+                  <div className="flex items-center gap-1.5 flex-wrap">
                     <a
-                      key={link.id}
-                      href={link.url}
+                      href={getSisterSiteUrl('case_rejected', cleanProductSearchQuery(request.title))}
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={() =>
-                        trackPriceCompareClick(
-                          link.id,
-                          request.id,
-                          request.priceTwd,
-                          link.isAffiliate
-                        )
+                        trackMonetizeClick('case_rejected', 'regretradar_lookup', {
+                          case_id: request.id,
+                          price_twd: Math.round(request.priceTwd),
+                        })
                       }
-                      className="px-2.5 py-1 rounded-full bg-[#FFFBF2] hover:bg-[#FFD43B] border border-[#18181B] text-[11px] font-black text-[#18181B] transition-colors"
+                      className="px-2.5 py-1 rounded-full bg-[#FFF8D6] hover:bg-[#FFD43B] border border-[#18181B] text-[11px] font-black text-[#18181B] transition-colors"
                     >
-                      🔎 {link.label} →
+                      {t('rejectedRegretBtn')}
                     </a>
-                  ))}
-                </div>
-                {hasActiveAffiliatePrefix() && (
-                  <div className="text-[10px] font-medium text-[#71717A]">
-                    ※ 部分比價連結含導購分潤，完全不影響你的結帳價格，用於維持本站免費無廣告運作。
+                    {onOpenWorkTime && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          trackMonetizeClick('case_rejected', 'open_worktime_compound', {
+                            case_id: request.id,
+                          });
+                          onOpenWorkTime();
+                        }}
+                        className="px-2.5 py-1 rounded-full bg-[#E6FAF3] hover:bg-[#CCF3E6] border border-[#18181B] text-[11px] font-black text-[#006B4C] transition-colors cursor-pointer"
+                      >
+                        {t('rejectedWorkTimeBtn')}
+                      </button>
+                    )}
                   </div>
+                </div>
+              )}
+            </div>
+
+            {/* Full Courtroom Threaded Dialogue */}
+            <div className="rounded-2xl bg-white border-2 border-[#18181B] p-3.5 space-y-2">
+              <div className="text-xs font-black text-[#18181B] flex items-center gap-1.5">
+                <MessageSquareText className="w-4 h-4 text-[#00A878]" />
+                {t('dialogueTitle', { n: remarksWithText.length })}
+              </div>
+
+              {remarksWithText.length === 0 ? (
+                <p className="text-xs text-[#71717A] py-3 text-center">{t('noRemarksYet')}</p>
+              ) : (
+                <div className="space-y-2">
+                  {remarksWithText.map((v) => {
+                    const isOpReply = v.ownerId === request.ownerId || v.voterAlias.includes('原PO');
+                    const liked = Boolean(likedRemarkIds[v.id]);
+                    const baseLikes = (v.id.charCodeAt(v.id.length - 1) % 14) + 3;
+                    return (
+                      <div
+                        key={v.id}
+                        className={`flex items-start gap-2 text-xs rounded-xl px-3 py-2 border overflow-hidden ${
+                          isOpReply
+                            ? 'bg-[#FFF8D6] border-[#18181B] ml-3'
+                            : 'bg-[#FFFDF7] border-[#EFE6D2]'
+                        }`}
+                      >
+                        <span
+                          className={`px-1.5 py-0.5 rounded border border-[#18181B] text-[10px] font-black shrink-0 mt-0.5 ${
+                            isOpReply
+                              ? 'bg-[#FFD43B] text-[#18181B]'
+                              : v.decision === 'approve'
+                              ? 'bg-[#E6FAF3] text-[#008F66]'
+                              : 'bg-[#FFF0EE] text-[#D92D20]'
+                          }`}
+                        >
+                          {isOpReply ? t('opTag') : v.decision === 'approve' ? '✓' : '✕'}
+                        </span>
+                        <div className="min-w-0 flex-1 break-words">
+                          <span className="font-black text-[#18181B] mr-1.5">{v.voterAlias}:</span>
+                          <span className="text-[#27272A] break-words font-medium">{v.comment}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setLikedRemarkIds((prev) => ({ ...prev, [v.id]: !prev[v.id] }))
+                          }
+                          className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-black shrink-0 border cursor-pointer ${
+                            liked
+                              ? 'bg-[#FFD43B] border-[#18181B] text-[#18181B]'
+                              : 'bg-white border-[#E5DAC2] text-[#71717A]'
+                          }`}
+                        >
+                          <span>🤣</span>
+                          <span className="tabular-nums">{baseLikes + (liked ? 1 : 0)}</span>
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Owner Actions */}
+            {isOwner && (
+              <div className="flex items-center justify-between gap-2 pt-1 min-w-0">
+                {!request.resisted && onConfirmResisted ? (
+                  <button
+                    type="button"
+                    onClick={() => void onConfirmResisted(request)}
+                    className="flex-1 min-w-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#E6FAF3] border-2 border-[#18181B] text-[#006B4C] text-xs font-black text-left cursor-pointer"
+                  >
+                    <ShieldCheck className="w-4 h-4 shrink-0" />
+                    <span className="break-words">
+                      {t('resistedBtn', {
+                        amount: formatMoney(fromTwd(request.priceTwd, displayCurrency), displayCurrency, lang),
+                      })}
+                    </span>
+                  </button>
+                ) : (
+                  <span className="text-xs text-[#008F66] font-black">{t('resistedDone')}</span>
+                )}
+
+                {onDelete && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await onDelete(request);
+                      onClose();
+                    }}
+                    className="p-2 rounded-xl border-2 border-[#18181B] bg-white text-[#FF4D3D] hover:bg-[#FFF0EE] shrink-0 cursor-pointer"
+                    title={t('delete')}
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
                 )}
               </div>
             )}
-
-            {verdict.type === 'rejected' && (
-              <div className="pt-2.5 border-t border-dashed border-[#E5DAC2] space-y-1.5">
-                <div className="text-[11px] font-bold text-[#9A3412]">
-                  🛡️ 陪審團喊卡！忍住這筆改放年化 7% 大盤 ETF，10 年後會滾成{' '}
-                  <strong className="text-[#008F66] tabular-nums">
-                    NT${computeTenYearCompound(request.priceTwd).toLocaleString('zh-TW')}
-                  </strong>
-                </div>
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <a
-                    href={getSisterSiteUrl('case_rejected', cleanProductSearchQuery(request.title))}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() =>
-                      trackMonetizeClick('case_rejected', 'regretradar_lookup', {
-                        case_id: request.id,
-                        price_twd: Math.round(request.priceTwd),
-                      })
-                    }
-                    className="px-2.5 py-1 rounded-full bg-[#FFF8D6] hover:bg-[#FFD43B] border border-[#18181B] text-[11px] font-black text-[#18181B] transition-colors"
-                  >
-                    🏝️ 去避雷島看別人後悔實錄 →
-                  </a>
-                  {onOpenWorkTime && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        trackMonetizeClick('case_rejected', 'open_worktime_compound', {
-                          case_id: request.id,
-                        });
-                        onOpenWorkTime();
-                      }}
-                      className="px-2.5 py-1 rounded-full bg-[#E6FAF3] hover:bg-[#CCF3E6] border border-[#18181B] text-[11px] font-black text-[#006B4C] transition-colors cursor-pointer"
-                    >
-                      📈 記進救回生命工時 →
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Full Courtroom Threaded Dialogue */}
-          <div className="rounded-2xl bg-white border-2 border-[#18181B] p-3.5 space-y-2">
-            <div className="text-xs font-black text-[#18181B] flex items-center gap-1.5">
-              <MessageSquareText className="w-4 h-4 text-[#00A878]" />
-              法庭現場神對話（{remarksWithText.length} 則）
-            </div>
-
-            {remarksWithText.length === 0 ? (
-              <p className="text-xs text-[#71717A] py-3 text-center">
-                還沒有判官留言，快投下神聖一票並寫下第一句吐槽！
-              </p>
-            ) : (
-              <div className="space-y-2">
-                {remarksWithText.map((v) => {
-                  const isOpReply = v.voterAlias.includes('原PO');
-                  const liked = Boolean(likedRemarkIds[v.id]);
-                  const baseLikes = (v.id.charCodeAt(v.id.length - 1) % 14) + 3;
-                  return (
-                    <div
-                      key={v.id}
-                      className={`flex items-start gap-2 text-xs rounded-xl px-3 py-2 border overflow-hidden ${
-                        isOpReply
-                          ? 'bg-[#FFF8D6] border-[#18181B] ml-3'
-                          : 'bg-[#FFFDF7] border-[#EFE6D2]'
-                      }`}
-                    >
-                      <span
-                        className={`px-1.5 py-0.5 rounded border border-[#18181B] text-[10px] font-black shrink-0 mt-0.5 ${
-                          isOpReply
-                            ? 'bg-[#FFD43B] text-[#18181B]'
-                            : v.decision === 'approve'
-                            ? 'bg-[#E6FAF3] text-[#008F66]'
-                            : 'bg-[#FFF0EE] text-[#D92D20]'
-                        }`}
-                      >
-                        {isOpReply ? '本尊' : v.decision === 'approve' ? '准' : '駁'}
-                      </span>
-                      <div className="min-w-0 flex-1 break-words">
-                        <span className="font-black text-[#18181B] mr-1.5">{v.voterAlias}:</span>
-                        <span className="text-[#27272A] break-words font-medium">{v.comment}</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setLikedRemarkIds((prev) => ({ ...prev, [v.id]: !prev[v.id] }))
-                        }
-                        className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-black shrink-0 border cursor-pointer ${
-                          liked
-                            ? 'bg-[#FFD43B] border-[#18181B] text-[#18181B]'
-                            : 'bg-white border-[#E5DAC2] text-[#71717A]'
-                        }`}
-                      >
-                        <span>🤣</span>
-                        <span className="tabular-nums">{baseLikes + (liked ? 1 : 0)}</span>
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* Owner Actions */}
-          {isOwner && (
-            <div className="flex items-center justify-between gap-2 pt-1 min-w-0">
-              {!request.resisted && onConfirmResisted ? (
-                <button
-                  type="button"
-                  onClick={() => void onConfirmResisted(request)}
-                  className="flex-1 min-w-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#E6FAF3] border-2 border-[#18181B] text-[#006B4C] text-xs font-black text-left cursor-pointer"
-                >
-                  <ShieldCheck className="w-4 h-4 shrink-0" />
-                  <span className="break-words">
-                    聽判官的話，我沒買！（+{formatMoney(Math.round(request.priceTwd), 'TWD')} 省錢戰績）
-                  </span>
-                </button>
-              ) : (
-                <span className="text-xs text-[#008F66] font-black">已計入你的錢包守護總額！</span>
-              )}
-
-              {onDelete && (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await onDelete(request);
-                    onClose();
-                  }}
-                  className="p-2 rounded-xl border-2 border-[#18181B] bg-white text-[#FF4D3D] hover:bg-[#FFF0EE] shrink-0 cursor-pointer"
-                  title="撤回審批單"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-          )}
           </div>
         </div>
       </div>

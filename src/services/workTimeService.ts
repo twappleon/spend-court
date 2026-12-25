@@ -1,11 +1,12 @@
 import type { CurrencyCode } from '../types';
 import { toTwd } from '../utils/judgeEngine';
+import { getActiveLang, tGlobal, type LangCode } from '../i18n';
 
 export type WageMode = 'hourly' | 'daily' | 'monthly';
 
 export interface WageProfile {
   mode: WageMode;
-  amount: number; // stored in TWD equivalent or user's chosen currency
+  amount: number;
   currency: CurrencyCode;
   hoursPerDay: number;
   daysPerMonth: number;
@@ -66,9 +67,10 @@ export function loadWageProfile(): WageProfile {
     if (!raw) return DEFAULT_WAGE_PROFILE;
     const parsed = JSON.parse(raw) as Partial<WageProfile>;
     return {
-      mode: parsed.mode === 'hourly' || parsed.mode === 'daily' || parsed.mode === 'monthly'
-        ? parsed.mode
-        : 'monthly',
+      mode:
+        parsed.mode === 'hourly' || parsed.mode === 'daily' || parsed.mode === 'monthly'
+          ? parsed.mode
+          : 'monthly',
       amount: typeof parsed.amount === 'number' && parsed.amount > 0 ? parsed.amount : 42000,
       currency: parsed.currency ?? 'TWD',
       hoursPerDay:
@@ -90,7 +92,7 @@ export function saveWageProfile(profile: WageProfile): void {
   try {
     localStorage.setItem(WAGE_KEY, JSON.stringify(profile));
   } catch {
-    // ignore storage quota errors
+    // ignore
   }
 }
 
@@ -141,7 +143,11 @@ export function getHourlyWageTwd(wage: WageProfile): number {
   return amountTwd / (hpd * dpm);
 }
 
-export function formatWorkDuration(totalMinutes: number, hoursPerDay = 8): {
+export function formatWorkDuration(
+  totalMinutes: number,
+  hoursPerDay = 8,
+  lang: LangCode = getActiveLang()
+): {
   compact: string;
   full: string;
 } {
@@ -153,24 +159,22 @@ export function formatWorkDuration(totalMinutes: number, hoursPerDay = 8): {
   const mins = remAfterDays % 60;
 
   if (days >= 1) {
-    const compact = hours > 0 ? `${days}天${hours}小時` : `${days}天班`;
-    const full =
-      hours > 0 && mins > 0
-        ? `${days} 天 ${hours} 小時 ${mins} 分鐘`
-        : hours > 0
-        ? `${days} 天 ${hours} 小時`
-        : `${days} 天整`;
-    return { compact, full };
+    const label = tGlobal('wtDurationDays', { d: days, h: hours }, lang);
+    return { compact: label, full: label };
   }
   if (hours >= 1) {
-    const compact = mins >= 10 ? `${hours}h${mins}m` : `${hours}小時`;
-    const full = mins > 0 ? `${hours} 小時 ${mins} 分鐘` : `${hours} 小時`;
-    return { compact, full };
+    const label = tGlobal('wtDurationHours', { h: hours, m: mins }, lang);
+    return { compact: label, full: label };
   }
-  return { compact: `${mins}分鐘`, full: `${mins} 分鐘` };
+  const label = tGlobal('wtDurationMins', { m: mins }, lang);
+  return { compact: label, full: label };
 }
 
-export function computeWorkCost(priceTwd: number, wage: WageProfile): WorkCostBreakdown {
+export function computeWorkCost(
+  priceTwd: number,
+  wage: WageProfile,
+  lang: LangCode = getActiveLang()
+): WorkCostBreakdown {
   const hourlyTwd = Math.max(1, getHourlyWageTwd(wage));
   const hpd = Math.max(1, wage.hoursPerDay || 8);
   const dpm = Math.max(1, wage.daysPerMonth || 22);
@@ -184,19 +188,19 @@ export function computeWorkCost(priceTwd: number, wage: WageProfile): WorkCostBr
   const monthlyHours = hpd * dpm;
   const pctOfMonth = Math.round((totalHours / monthlyHours) * 1000) / 10;
 
-  const { compact, full } = formatWorkDuration(totalMinutes, hpd);
+  const { compact, full } = formatWorkDuration(totalMinutes, hpd, lang);
 
   let roast: string;
   if (pctOfMonth >= 100) {
-    roast = `🚨 醒醒！這東西要燒掉你整整 ${(totalHours / monthlyHours).toFixed(1)} 個月的賣命薪水，老闆最愛你這樣一直加班！`;
+    roast = tGlobal('wtRoastExtreme', { m: (totalHours / monthlyHours).toFixed(1) }, lang);
   } else if (pctOfMonth >= 30) {
-    roast = `💀 等於這個月將近 ${Math.round(pctOfMonth)}% 的上班時間都在幫賣家打工，你真的甘願嗎？`;
+    roast = tGlobal('wtRoastHigh', { pct: Math.round(pctOfMonth) }, lang);
   } else if (workDays >= 2) {
-    roast = `😵 為了它要連上 ${workDays} 天班忍受開會與通勤！先冷凍 72 小時冷靜一下吧。`;
+    roast = tGlobal('wtRoastDays', { d: workDays }, lang);
   } else if (totalHours >= 3) {
-    roast = `⏰ 半天班直接蒸發！問自己一句：這東西帶來的快樂，有超過你忍耐上班 ${compact} 的痛苦嗎？`;
+    roast = tGlobal('wtRoastHours', { time: compact }, lang);
   } else {
-    roast = `🫧 相當於摸魚＋努力上班 ${compact} 的代價。雖然不算天價，但積少成多月底還是會變乞丐超人！`;
+    roast = tGlobal('wtRoastSmall', { time: compact }, lang);
   }
 
   return {

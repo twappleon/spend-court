@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   ArrowUp,
   Bell,
@@ -18,7 +17,7 @@ import {
   User as UserIcon,
   Users,
 } from 'lucide-react';
-import { playGavelStamp } from './utils/soundEffects';
+import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   auth,
   getStandaloneUrl,
@@ -26,6 +25,7 @@ import {
   signInWithGoogle,
   signOutUser,
 } from './firebase';
+import { playGavelStamp } from './utils/soundEffects';
 import {
   castVote,
   confirmResistedPurchase,
@@ -70,11 +70,11 @@ import type {
   WatchRecord,
 } from './types';
 import {
-  CATEGORY_LIST,
   CURRENCY_LIST,
   formatMoney,
   fromTwd,
   generateDefaultAlias,
+  getCategoryList,
   getJudgeRank,
 } from './utils/judgeEngine';
 import { RequestCard, isSampleRequest } from './components/RequestCard';
@@ -94,7 +94,6 @@ import {
   trackPageView,
 } from './services/analyticsService';
 import {
-  CREATOR_STICKER,
   getLineStickerStoreUrl,
   getOptionalTipJar,
   getSisterSiteUrl,
@@ -112,17 +111,22 @@ import {
   type SavedLifeItem,
   type WageProfile,
 } from './services/workTimeService';
+import { SUPPORTED_LANGUAGES, useI18n, type LangCode } from './i18n';
+import { getLocalizedSampleBundle } from './i18n/sampleCases';
 
 type MainTab = 'plaza' | 'groups' | 'profile';
 type FeedFilter = 'all' | 'hot' | 'twist' | 'featured' | RequestCategory;
 
 export const App: React.FC = () => {
+  const { lang, meta, dict, setLang, t } = useI18n();
+
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [publicRequests, setPublicRequests] = useState<ApprovalRequest[]>([]);
   const [publicVotes, setPublicVotes] = useState<VoteRecord[]>([]);
   const [myOwnVotes, setMyOwnVotes] = useState<VoteRecord[]>([]);
   const [extraVotesByReq, setExtraVotesByReq] = useState<Record<string, VoteRecord[]>>({});
+  const [localSampleVotes, setLocalSampleVotes] = useState<Record<string, VoteRecord>>({});
   const [requestLimit, setRequestLimit] = useState(30);
   const [watches, setWatches] = useState<WatchRecord[]>([]);
   const [groups, setGroups] = useState<ApprovalGroup[]>([]);
@@ -132,7 +136,7 @@ export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<MainTab>('plaza');
   const [feedFilter, setFeedFilter] = useState<FeedFilter>('hot');
   const [searchQuery, setSearchQuery] = useState('');
-  const [displayCurrency, setDisplayCurrency] = useState<CurrencyCode>('TWD');
+  const [displayCurrency, setDisplayCurrency] = useState<CurrencyCode>(() => meta.defaultCurrency);
 
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [createForGroupId, setCreateForGroupId] = useState<string | undefined>(undefined);
@@ -180,6 +184,15 @@ export const App: React.FC = () => {
     setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 2600);
   };
 
+  const handleLanguageChange = (nextLang: LangCode) => {
+    setLang(nextLang);
+    const nextMeta = SUPPORTED_LANGUAGES.find((l) => l.code === nextLang);
+    if (nextMeta) {
+      setDisplayCurrency(nextMeta.defaultCurrency);
+    }
+    trackEvent('change_language', { language: nextLang });
+  };
+
   const openCreateModalWith = (opts?: {
     groupId?: string;
     price?: number;
@@ -217,18 +230,16 @@ export const App: React.FC = () => {
     }
   }, []);
 
-  // Dynamic SEO document title & Firebase Analytics page_view per active tab
   useEffect(() => {
     const tabTitles: Record<MainTab, string> = {
-      plaza: '消費法庭 Spend Court — 買不買，開庭公審！',
-      groups: '私密親友審批群 — 消費法庭 Spend Court',
-      profile: '我的判官檔案與守護戰績 — 消費法庭 Spend Court',
+      plaza: dict.docTitle,
+      groups: `${t('navGroups')} — ${t('brandName')}`,
+      profile: `${t('navProfile')} — ${t('brandName')}`,
     };
     document.title = tabTitles[activeTab];
     trackPageView(tabTitles[activeTab], `/${activeTab === 'plaza' ? '' : activeTab}`);
-  }, [activeTab]);
+  }, [activeTab, dict.docTitle, t]);
 
-  // Handle PWA & Chrome Extension deep links (?action=create&title=&price=&currency=, ?action=blind, ?action=worktime, ?case=<id>)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const action = params.get('action');
@@ -266,7 +277,6 @@ export const App: React.FC = () => {
     }
   }, []);
 
-  // Capture PWA beforeinstallprompt & appinstalled events
   useEffect(() => {
     const onBeforeInstall = (e: Event) => {
       e.preventDefault();
@@ -275,7 +285,7 @@ export const App: React.FC = () => {
     const onAppInstalled = () => {
       setDeferredInstallPrompt(null);
       setIsInstalledPwa(true);
-      showToast('🎉 已成功安裝「消費法庭」到桌面！');
+      showToast(`🎉 ${t('pwaInstallBtn')}`);
     };
     window.addEventListener('beforeinstallprompt', onBeforeInstall);
     window.addEventListener('appinstalled', onAppInstalled);
@@ -283,9 +293,8 @@ export const App: React.FC = () => {
       window.removeEventListener('beforeinstallprompt', onBeforeInstall);
       window.removeEventListener('appinstalled', onAppInstalled);
     };
-  }, []);
+  }, [t]);
 
-  // Manual / fallback one-shot fetch (only invoked on timeout or user retry — never doubles normal reads)
   const refreshPlazaOnce = useCallback(async () => {
     try {
       setFeedError(null);
@@ -327,11 +336,10 @@ export const App: React.FC = () => {
       console.error('Same-origin plaza snapshot fallback failed:', snapErr);
     }
 
-    setFeedError('廣場資料連線較慢，請點下方按鈕重新整理。');
+    setFeedError(lang === 'zh-TW' ? '廣場資料連線較慢，請點下方按鈕重新整理。' : 'Feed connection slow. Tap Retry.');
     setLoadingFeed(false);
-  }, [requestLimit]);
+  }, [requestLimit, lang]);
 
-  // Pure real-time delta listeners (paired with IndexedDB persistentLocalCache -> 0 reads for unchanged docs)
   useEffect(() => {
     realtimeReceivedRef.current = false;
 
@@ -361,7 +369,6 @@ export const App: React.FC = () => {
       45
     );
 
-    // Safety fallback ONLY if onSnapshot hasn't delivered real data within 2.5s (protects cold iOS PWA & restricted networks)
     const fallbackTimer = window.setTimeout(() => {
       if (!realtimeReceivedRef.current) {
         void refreshPlazaOnce();
@@ -375,7 +382,6 @@ export const App: React.FC = () => {
     };
   }, [requestLimit, refreshPlazaOnce]);
 
-  // Auth-gated private subscriptions (strictly scoped to signed-in user)
   useEffect(() => {
     let unsubProfile: (() => void) | null = null;
     let unsubWatches: (() => void) | null = null;
@@ -427,31 +433,29 @@ export const App: React.FC = () => {
     [watches]
   );
 
-  // Realtime push notification dispatcher for new votes on my requests & watched requests
+  // Realtime push notification dispatcher
   useEffect(() => {
     if (publicVotes.length === 0) return;
     if (seenVoteIdsRef.current === null) {
       seenVoteIdsRef.current = new Set(publicVotes.map((v) => v.id));
       return;
     }
-
     const reqById = new Map(publicRequests.map((r) => [r.id, r]));
     const newEvents: InAppNotification[] = [];
 
     for (const v of publicVotes) {
       if (seenVoteIdsRef.current.has(v.id)) continue;
       seenVoteIdsRef.current.add(v.id);
-
       if (!user || v.ownerId === user.uid) continue;
       const req = reqById.get(v.requestId);
       if (!req) continue;
 
-      const decisionLabel = v.decision === 'approve' ? '通過（准買）' : '駁回（冷靜）';
-      const remarkText = v.comment ? `：「${v.comment}」` : '！';
+      const decisionLabel = v.decision === 'approve' ? t('stampApproved') : t('stampRejected');
+      const remarkText = v.comment ? `: “${v.comment}”` : '!';
 
       if (req.ownerId === user.uid && notifPrefs.onMyRequestVote) {
-        const title = `⚖️ 你的「${req.title}」收到新判決！`;
-        const body = `${v.voterAlias} 投下 ${decisionLabel}${remarkText}`;
+        const title = `⚖️ ${req.title}`;
+        const body = `${v.voterAlias} → ${decisionLabel}${remarkText}`;
         newEvents.push({
           id: `vote-${v.id}`,
           title,
@@ -465,8 +469,8 @@ export const App: React.FC = () => {
           void dispatchSystemNotification({ title, body, tag: `wj-vote-${v.id}` });
         }
       } else if (watchedIds.has(req.id) && notifPrefs.onWatchedUpdate) {
-        const title = `👀 圍觀案件「${req.title}」有新進度`;
-        const body = `${v.voterAlias} 投下 ${decisionLabel}${remarkText}`;
+        const title = `👀 ${req.title}`;
+        const body = `${v.voterAlias} → ${decisionLabel}${remarkText}`;
         newEvents.push({
           id: `watch-${v.id}`,
           title,
@@ -485,9 +489,8 @@ export const App: React.FC = () => {
     if (newEvents.length > 0) {
       setNotifications((prev) => [...newEvents, ...prev].slice(0, 40));
     }
-  }, [publicVotes, publicRequests, user, watchedIds, notifPrefs]);
+  }, [publicVotes, publicRequests, user, watchedIds, notifPrefs, t]);
 
-  // Realtime notification for private groups
   useEffect(() => {
     if (!user) return;
     if (seenGroupIdsRef.current === null) {
@@ -498,14 +501,12 @@ export const App: React.FC = () => {
       if (!seenGroupIdsRef.current.has(g.id)) {
         seenGroupIdsRef.current.add(g.id);
         if (notifPrefs.onGroupActivity) {
-          const title = `👥 已加入私密審批群「${g.name}」`;
-          const body = `邀請碼 ${g.inviteCode}，現在可以跟親友互相把關荷包了！`;
           setNotifications((prev) =>
             [
               {
                 id: `group-${g.id}-${Date.now()}`,
-                title,
-                body,
+                title: `👥 ${g.name}`,
+                body: `🔑 ${g.inviteCode}`,
                 kind: 'group' as const,
                 createdAt: Date.now(),
                 read: false,
@@ -518,7 +519,6 @@ export const App: React.FC = () => {
     }
   }, [groups, user, notifPrefs.onGroupActivity]);
 
-  // Reuse in-memory profile to avoid redundant getDoc() on every vote/watch/create
   const requireSignedInUser = async (): Promise<User | null> => {
     if (auth.currentUser) {
       if (!profile) {
@@ -529,18 +529,18 @@ export const App: React.FC = () => {
     const res = await signInWithGoogle();
     if (!res.ok || !res.user) {
       setAuthBanner({
-        message: res.errorMessage ?? '請先使用 Google 登入後再進行表態或發單。',
+        message: res.errorMessage ?? t('toastSignInRequired'),
         showExternalLink: res.needsExternalBrowser || isEmbeddedPreview(),
       });
       return null;
     }
     await ensureUserProfile(res.user.uid);
-    showToast('登入成功！歡迎入座消費法庭陪審席');
+    showToast(`✅ ${t('signIn')}`);
     return res.user;
   };
 
-  // Lazy per-card remarks fetch (runs at most once per expanded card)
   const handleExpandRemarks = useCallback((requestId: string) => {
+    if (requestId.startsWith('seed_i18n_')) return;
     if (loadedExtraRemarksRef.current.has(requestId)) return;
     loadedExtraRemarksRef.current.add(requestId);
     void fetchVotesForRequest(requestId)
@@ -552,7 +552,25 @@ export const App: React.FC = () => {
       });
   }, []);
 
-  // Deduplicated merged votes (latest 80 global + signed-in user's own votes + any lazily expanded cards)
+  // Language-isolated Plaza feed: ZERO Chinese sample leakage into non-zh-TW locales!
+  const localizedSamples = useMemo(() => getLocalizedSampleBundle(lang), [lang]);
+
+  const effectiveRequests = useMemo(() => {
+    if (lang === 'zh-TW') return publicRequests;
+    // Keep non-sample real user cases, replace zh-TW Firestore seeds with this language's native sample cases
+    const realOnly = publicRequests.filter((r) => !isSampleRequest(r));
+    const adjustedSamples = localizedSamples.requests.map((s) => {
+      const localV = localSampleVotes[s.id];
+      if (!localV) return s;
+      return {
+        ...s,
+        approveCount: s.approveCount + (localV.decision === 'approve' ? 1 : 0),
+        rejectCount: s.rejectCount + (localV.decision === 'reject' ? 1 : 0),
+      };
+    });
+    return [...realOnly, ...adjustedSamples];
+  }, [lang, publicRequests, localizedSamples.requests, localSampleVotes]);
+
   const allMergedVotes = useMemo(() => {
     const byId = new Map<string, VoteRecord>();
     for (const v of publicVotes) byId.set(v.id, v);
@@ -560,8 +578,10 @@ export const App: React.FC = () => {
     for (const list of Object.values(extraVotesByReq)) {
       for (const v of list) byId.set(v.id, v);
     }
+    for (const v of localizedSamples.votes) byId.set(v.id, v);
+    for (const v of Object.values(localSampleVotes)) byId.set(v.id, v);
     return Array.from(byId.values());
-  }, [publicVotes, myOwnVotes, extraVotesByReq]);
+  }, [publicVotes, myOwnVotes, extraVotesByReq, localizedSamples.votes, localSampleVotes]);
 
   const votesByReq = useMemo(() => {
     const map = new Map<string, VoteRecord[]>();
@@ -575,12 +595,16 @@ export const App: React.FC = () => {
 
   const myPublicVotesByReq = useMemo(() => {
     const map = new Map<string, VoteRecord>();
-    if (!user) return map;
-    for (const v of allMergedVotes) {
-      if (v.ownerId === user.uid) map.set(v.requestId, v);
+    for (const [reqId, v] of Object.entries(localSampleVotes)) {
+      map.set(reqId, v);
+    }
+    if (user) {
+      for (const v of allMergedVotes) {
+        if (v.ownerId === user.uid) map.set(v.requestId, v);
+      }
     }
     return map;
-  }, [allMergedVotes, user]);
+  }, [allMergedVotes, user, localSampleVotes]);
 
   const myVotedPublicIds = useMemo(
     () => new Set<string>(myPublicVotesByReq.keys()),
@@ -589,12 +613,12 @@ export const App: React.FC = () => {
 
   const filteredRequests = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    let list = publicRequests.filter((r) => {
+    let list = effectiveRequests.filter((r) => {
       if (q) {
         const hay = `${r.title} ${r.reason} ${r.authorAlias}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
-      if (feedFilter === 'twist') return r.id.startsWith('seed_twist_');
+      if (feedFilter === 'twist') return r.id.startsWith('seed_twist_') || r.id.endsWith('_catbox');
       if (feedFilter === 'featured') return r.featured;
       if (feedFilter !== 'all' && feedFilter !== 'hot') {
         return r.category === feedFilter;
@@ -610,9 +634,8 @@ export const App: React.FC = () => {
       });
     }
     return list;
-  }, [publicRequests, searchQuery, feedFilter]);
+  }, [effectiveRequests, searchQuery, feedFilter]);
 
-  // LIVE Plaza Stats strictly count REAL user submissions (excluding pre-filled samples!)
   const realPlazaStats = useMemo(() => {
     const now = Date.now();
     let activeCount = 0;
@@ -621,7 +644,7 @@ export const App: React.FC = () => {
     let totalAmountTwd = 0;
     let sampleCount = 0;
 
-    for (const r of publicRequests) {
+    for (const r of effectiveRequests) {
       if (isSampleRequest(r)) {
         sampleCount++;
         continue;
@@ -634,7 +657,7 @@ export const App: React.FC = () => {
     const totalVotes = totalApprove + totalReject;
     const rejectRate = totalVotes === 0 ? 0 : Math.round((totalReject / totalVotes) * 100);
     return { activeCount, totalVotes, rejectRate, totalAmountTwd, sampleCount };
-  }, [publicRequests]);
+  }, [effectiveRequests]);
 
   const unreadNotifCount = useMemo(
     () => notifications.filter((n) => !n.read).length,
@@ -646,9 +669,28 @@ export const App: React.FC = () => {
     decision: VoteDecision,
     comment: string
   ) => {
+    // Allow immediate interactive voting on localized sample cases without requiring Firestore write
+    if (request.id.startsWith('seed_i18n_')) {
+      const voterAlias = profile?.alias || generateDefaultAlias(user?.uid || 'guest', lang);
+      const localVote: VoteRecord = {
+        id: `local_${request.id}_${Date.now()}`,
+        requestId: request.id,
+        ownerId: user?.uid || 'local_guest',
+        voterAlias,
+        decision,
+        comment: comment.trim(),
+        createdAt: Date.now(),
+      };
+      setLocalSampleVotes((prev) => ({ ...prev, [request.id]: localVote }));
+      playGavelStamp();
+      trackEvent('cast_vote', { decision, is_sample: true, lang });
+      showToast(t('toastSampleVoteNote'));
+      return;
+    }
+
     const signedIn = await requireSignedInUser();
     if (!signedIn) return;
-    const alias = profile?.alias || generateDefaultAlias(signedIn.uid);
+    const alias = profile?.alias || generateDefaultAlias(signedIn.uid, lang);
     await castVote({
       requestId: request.id,
       uid: signedIn.uid,
@@ -664,10 +706,14 @@ export const App: React.FC = () => {
       is_sample: isSampleRequest(request),
       is_group: Boolean(request.groupId),
     });
-    showToast(decision === 'approve' ? '⚖️ 已蓋章：准予購買！' : '⚖️ 已蓋章：駁回！幫對方守住荷包');
+    showToast(`⚖️ ${t('toastVoteSuccess')}`);
   };
 
   const handleToggleWatch = async (request: ApprovalRequest) => {
+    if (request.id.startsWith('seed_i18n_')) {
+      showToast(`👀 ${t('watchingBtn')}`);
+      return;
+    }
     const signedIn = await requireSignedInUser();
     if (!signedIn) return;
     const currentlyWatching = watchedIds.has(request.id);
@@ -676,7 +722,7 @@ export const App: React.FC = () => {
       uid: signedIn.uid,
       currentlyWatching,
     });
-    showToast(currentlyWatching ? '已取消圍觀' : '👀 已加入圍觀吃瓜清單！');
+    showToast(currentlyWatching ? t('watchBtn') : `👀 ${t('watchingBtn')}`);
   };
 
   const handleCreateRequest = async (data: {
@@ -689,8 +735,8 @@ export const App: React.FC = () => {
     groupId?: string;
   }) => {
     const signedIn = await requireSignedInUser();
-    if (!signedIn) throw new Error('需要完成 Google 登入才能提交審批單。');
-    const alias = profile?.alias || generateDefaultAlias(signedIn.uid);
+    if (!signedIn) throw new Error(t('toastSignInRequired'));
+    const alias = profile?.alias || generateDefaultAlias(signedIn.uid, lang);
     await createApprovalRequest({
       ownerId: signedIn.uid,
       authorAlias: alias,
@@ -703,21 +749,21 @@ export const App: React.FC = () => {
       duration_hours: data.durationHours,
       is_group: Boolean(data.groupId),
     });
-    showToast(data.groupId ? '📝 已發送到私密群組！' : '📝 審批單已上廣場，坐等陪審團開審！');
+    showToast(`📝 ${t('toastCreateSuccess')}`);
   };
 
   const handleConfirmResisted = async (request: ApprovalRequest) => {
     const signedIn = await requireSignedInUser();
     if (!signedIn) return;
     await confirmResistedPurchase({ request, uid: signedIn.uid });
-    showToast('🛡️ 太強了！成功守住錢包，已計入省錢戰績！');
+    showToast(`🛡️ ${t('resistedDone')}`);
   };
 
   const handleDeleteRequest = async (request: ApprovalRequest) => {
     const signedIn = await requireSignedInUser();
     if (!signedIn) return;
     await deleteApprovalRequest(request.id, request.groupId);
-    showToast('已撤回該筆審批單');
+    showToast(`🗑️ ${t('delete')}`);
   };
 
   const handleRequestNotifPermission = async () => {
@@ -727,9 +773,7 @@ export const App: React.FC = () => {
       const updated = { ...notifPrefs, enabled: true };
       setNotifPrefs(updated);
       saveNotificationPrefs(updated);
-      showToast('🔔 系統推送通知已開啟！');
-    } else if (perm === 'denied') {
-      showToast('瀏覽器已拒絕通知權限，可於網站設定重新開啟');
+      showToast(`🔔 ${t('notifCardEnabled')}`);
     }
   };
 
@@ -744,26 +788,34 @@ export const App: React.FC = () => {
   };
 
   const showInstallCta = !isInstalledPwa && (Boolean(deferredInstallPrompt) || isIosDevice());
-  const rank = profile ? getJudgeRank(profile.totalVotesCast) : null;
+  const rank = profile ? getJudgeRank(profile.totalVotesCast, lang) : null;
+  const categoryList = useMemo(() => getCategoryList(lang), [lang]);
 
   const activeDetailRequest = useMemo(() => {
     if (!detailRequestId) return null;
-    return publicRequests.find((r) => r.id === detailRequestId) ?? null;
-  }, [detailRequestId, publicRequests]);
+    return effectiveRequests.find((r) => r.id === detailRequestId) ?? null;
+  }, [detailRequestId, effectiveRequests]);
+
+  const savedWorkTotalStr = formatWorkDuration(
+    savedLifeItems.reduce((acc, s) => acc + s.workMinutes, 0),
+    wageProfile.hoursPerDay,
+    lang
+  ).compact;
+
+  const tipJarFooter = getOptionalTipJar('footer_note');
 
   return (
     <div className="min-h-dvh pb-28 lg:pb-12 overflow-x-clip">
-      {/* Top Sticky Neo-Taipei Pop Header */}
+      {/* Top Sticky Header */}
       <header className="sticky top-0 z-30 bg-[#FFFBF2]/95 backdrop-blur-md border-b-2 border-[#18181B] pt-safe">
-        <div className="max-w-[1040px] mx-auto px-3.5 sm:px-5 h-15 flex items-center justify-between gap-2">
+        <div className="max-w-[1040px] mx-auto px-3 sm:px-5 h-15 flex items-center justify-between gap-1.5 sm:gap-2">
           {/* Left: Notification Bell + Brand */}
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
             <button
               type="button"
               onClick={() => setShowNotifications(true)}
-              aria-label="開啟通知信箱與推送設定"
-              className="relative w-9 h-9 rounded-xl bg-white border-2 border-[#18181B] shadow-[2px_2px_0_#18181B] text-[#18181B] hover:bg-[#FFD43B] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-              title="通知信箱與推送設定"
+              aria-label={t('notifModalTitle')}
+              className="relative w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-white border-2 border-[#18181B] shadow-[2px_2px_0_#18181B] text-[#18181B] hover:bg-[#FFD43B] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
             >
               <Bell className="w-4 h-4" />
               {unreadNotifCount > 0 ? (
@@ -781,38 +833,35 @@ export const App: React.FC = () => {
                 setActiveTab('plaza');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className="flex items-center gap-2 cursor-pointer min-w-0"
+              className="flex items-center gap-1.5 sm:gap-2 cursor-pointer min-w-0"
             >
               <img
                 src="/icons/icon.svg"
-                alt="消費法庭 Logo"
-                className="w-9 h-9 rounded-xl border-2 border-[#18181B] shadow-[2px_2px_0_#18181B] shrink-0"
+                alt={t('brandName')}
+                className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl border-2 border-[#18181B] shadow-[2px_2px_0_#18181B] shrink-0"
               />
               <div className="text-left leading-tight min-w-0">
                 <div className="flex items-center gap-1">
-                  <h1 className="text-[16px] font-black text-[#18181B] tracking-tight truncate">
-                    消費法庭
+                  <h1 className="text-[14px] sm:text-[16px] font-black text-[#18181B] tracking-tight truncate">
+                    {t('brandName')}
                   </h1>
-                  <span className="hidden sm:inline-block px-1.5 py-0.5 rounded bg-[#FFD43B] border border-[#18181B] text-[9px] font-black text-[#18181B]">
-                    TW
-                  </span>
                 </div>
-                <div className="text-[10px] text-[#52525B] font-bold truncate">
+                <div className="text-[9px] sm:text-[10px] text-[#52525B] font-bold truncate">
                   spend-court.cloud.run
                 </div>
               </div>
             </button>
           </div>
 
-          {/* Center: Desktop Primary Navigation Tabs */}
+          {/* Center: Desktop Nav */}
           <nav
-            aria-label="主導覽"
+            aria-label="Primary"
             className="hidden lg:flex items-center gap-1.5 bg-white p-1 rounded-2xl border-2 border-[#18181B] shadow-[2px_2px_0_#18181B]"
           >
             {[
-              { id: 'plaza' as const, label: '廣場開庭', icon: Home },
-              { id: 'groups' as const, label: '親友私密群', icon: Users },
-              { id: 'profile' as const, label: '我的檔案', icon: UserIcon },
+              { id: 'plaza' as const, label: t('navPlaza'), icon: Home },
+              { id: 'groups' as const, label: t('navGroups'), icon: Users },
+              { id: 'profile' as const, label: t('navProfile'), icon: UserIcon },
             ].map((item) => {
               const Icon = item.icon;
               return (
@@ -820,7 +869,7 @@ export const App: React.FC = () => {
                   key={item.id}
                   type="button"
                   onClick={() => setActiveTab(item.id)}
-                  className={`px-4 py-1.5 rounded-xl text-xs font-black inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-black inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
                     activeTab === item.id
                       ? 'bg-[#18181B] text-[#FFD43B]'
                       : 'text-[#3F3F46] hover:bg-[#FFF8D6]'
@@ -833,25 +882,37 @@ export const App: React.FC = () => {
             })}
           </nav>
 
-          {/* Right: PWA Install + Multi-currency + Auth */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {/* Right: 22-Language Picker + Currency + Auth */}
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             {showInstallCta && (
               <button
                 type="button"
                 onClick={() => setShowInstallModal(true)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#FFD43B] border-2 border-[#18181B] shadow-[2px_2px_0_#18181B] text-[#18181B] text-[11px] font-black cursor-pointer"
-                title="安裝消費法庭 App"
+                className="hidden sm:inline-flex items-center gap-1 px-2 py-1.5 rounded-xl bg-[#FFD43B] border-2 border-[#18181B] shadow-[2px_2px_0_#18181B] text-[#18181B] text-[11px] font-black cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">裝 App</span>
+                <span>{t('installAppShort')}</span>
               </button>
             )}
 
             <select
-              aria-label="顯示幣別"
+              aria-label="Language"
+              value={lang}
+              onChange={(e) => handleLanguageChange(e.target.value as LangCode)}
+              className="rounded-xl bg-white border-2 border-[#18181B] px-1.5 py-1 text-[11px] font-black text-[#18181B] focus:outline-none cursor-pointer max-w-[92px] sm:max-w-[118px]"
+            >
+              {SUPPORTED_LANGUAGES.map((l) => (
+                <option key={l.code} value={l.code}>
+                  {l.flag} {l.nativeName}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Currency"
               value={displayCurrency}
               onChange={(e) => setDisplayCurrency(e.target.value as CurrencyCode)}
-              className="rounded-xl bg-white border-2 border-[#18181B] px-2 py-1 text-xs font-black text-[#18181B] focus:outline-none cursor-pointer"
+              className="rounded-xl bg-white border-2 border-[#18181B] px-1.5 py-1 text-[11px] font-black text-[#18181B] focus:outline-none cursor-pointer"
             >
               {CURRENCY_LIST.map((c) => (
                 <option key={c.code} value={c.code}>
@@ -864,7 +925,7 @@ export const App: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setActiveTab('profile')}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[#E6FAF3] border-2 border-[#18181B] shadow-[2px_2px_0_#18181B] text-xs font-black text-[#18181B] cursor-pointer max-w-[110px] sm:max-w-[140px]"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-[#E6FAF3] border-2 border-[#18181B] shadow-[2px_2px_0_#18181B] text-[11px] font-black text-[#18181B] cursor-pointer max-w-[95px] sm:max-w-[130px]"
               >
                 <span>{rank?.badge}</span>
                 <span className="truncate">{rank?.title}</span>
@@ -873,32 +934,31 @@ export const App: React.FC = () => {
               <button
                 type="button"
                 onClick={() => void requireSignedInUser()}
-                className="px-3.5 py-1.5 rounded-xl bg-[#18181B] text-[#FFD43B] border-2 border-[#18181B] shadow-[2px_2px_0_#00A878] text-xs font-black hover:opacity-95 cursor-pointer whitespace-nowrap"
+                className="px-2.5 sm:px-3.5 py-1.5 rounded-xl bg-[#18181B] text-[#FFD43B] border-2 border-[#18181B] shadow-[2px_2px_0_#00A878] text-[11px] sm:text-xs font-black hover:opacity-95 cursor-pointer whitespace-nowrap"
               >
-                登入
+                {t('signIn')}
               </button>
             )}
           </div>
         </div>
 
-        {/* Taiwan Night-Market Ticker Strip */}
+        {/* Live Ticker Strip */}
         <div className="bg-[#18181B] text-[#FFD43B] text-[11px] font-black py-1.5 px-3 overflow-hidden">
           <div className="max-w-[1040px] mx-auto flex items-center gap-2 overflow-x-auto no-scrollbar whitespace-nowrap">
             <span className="px-1.5 py-0.5 rounded bg-[#FF4D3D] text-white text-[10px] shrink-0">
-              開庭快報
+              {t('tickerBadge')}
             </span>
-            <span>🤯 有人還沒養貓先買 NT$18,800 自動貓砂盆</span>
+            <span>{t('ticker1')}</span>
             <span className="opacity-40">｜</span>
-            <span>🙏 點卡片「擲筊問天意」拚 8% 立筊神蹟</span>
+            <span>{t('ticker2')}</span>
             <span className="opacity-40">｜</span>
-            <span>💀 荒唐活動廳上線：測你的乞丐超人指數</span>
+            <span>{t('ticker3')}</span>
           </div>
         </div>
       </header>
 
-      {/* Main Responsive Layout */}
+      {/* Main Layout */}
       <div className="max-w-[1040px] mx-auto px-3.5 sm:px-5 pt-4 lg:pt-6 lg:flex lg:items-start lg:gap-6">
-        {/* Primary Content Column */}
         <main className="flex-1 min-w-0 max-w-[640px] mx-auto lg:mx-0 w-full">
           {authBanner && (
             <div
@@ -912,7 +972,7 @@ export const App: React.FC = () => {
                   onClick={() => setAuthBanner(null)}
                   className="text-[#71717A] hover:text-[#18181B] shrink-0 font-black cursor-pointer"
                 >
-                  關閉
+                  {t('close')}
                 </button>
               </div>
               {authBanner.showExternalLink && (
@@ -923,7 +983,7 @@ export const App: React.FC = () => {
                   className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-[#18181B] text-[#FFD43B] font-black self-start"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
-                  Open in Browser to Sign In
+                  {t('signIn')}
                 </a>
               )}
             </div>
@@ -931,7 +991,7 @@ export const App: React.FC = () => {
 
           {activeTab === 'plaza' && (
             <div className="space-y-3.5">
-              {/* Two-Column Tactile Taiwanese Gen-Z Feature Tiles */}
+              {/* Feature Tiles */}
               <div className="grid grid-cols-2 gap-3">
                 <button
                   type="button"
@@ -943,17 +1003,17 @@ export const App: React.FC = () => {
                       <Sparkles className="w-4 h-4" />
                     </span>
                     <span className="px-2 py-0.5 rounded-full bg-white border border-[#18181B] text-[10px] font-black text-[#18181B]">
-                      滑卡審案
+                      {t('tileSpeedBadge')}
                     </span>
                   </div>
                   <div className="text-[15px] font-black text-[#18181B] flex items-center gap-1">
                     <span className="inline-flex items-center justify-center w-5 h-5 rounded-md bg-[#18181B] text-[#FFD43B] text-[11px] shrink-0">
                       ⚡
                     </span>
-                    <span>極速盲審</span>
+                    <span className="truncate">{t('tileSpeedTitle')}</span>
                   </div>
                   <div className="text-[11px] font-bold text-[#451A03] mt-0.5 line-clamp-1">
-                    左滑冷靜 · 右滑准買
+                    {t('tileSpeedDesc')}
                   </div>
                 </button>
 
@@ -967,17 +1027,17 @@ export const App: React.FC = () => {
                       <Skull className="w-4 h-4" />
                     </span>
                     <span className="px-2 py-0.5 rounded-full bg-[#FFD43B] border border-[#18181B] text-[10px] font-black text-[#18181B]">
-                      NEW 活動
+                      {t('tileArcadeBadge')}
                     </span>
                   </div>
-                  <div className="text-[15px] font-black text-white">💀 荒唐活動廳</div>
+                  <div className="text-[15px] font-black text-white truncate">{t('tileArcadeTitle')}</div>
                   <div className="text-[11px] font-bold text-[#FFF0EE] mt-0.5 line-clamp-1">
-                    乞丐超人指數 · 命運轉盤
+                    {t('tileArcadeDesc')}
                   </div>
                 </button>
               </div>
 
-              {/* PauseBuy-Style Work-Time Inhibitor Banner */}
+              {/* Work-Time Inhibitor Banner */}
               <button
                 type="button"
                 onClick={() => setShowWorkTimeModal(true)}
@@ -989,25 +1049,25 @@ export const App: React.FC = () => {
                   </span>
                   <div className="min-w-0">
                     <div className="text-sm font-black text-white flex items-center gap-1.5 flex-wrap">
-                      <span>⏱️ 衝動購物抑制器 · 生命工時機</span>
+                      <span>{t('workTimeBannerTitle')}</span>
                       <span className="px-1.5 py-0.5 rounded bg-[#18181B] text-[#FFD43B] text-[9px] font-black">
-                        附 Chrome 外掛
+                        {t('workTimeBannerBadge')}
                       </span>
                     </div>
                     <div className="text-[11px] font-bold text-[#E6FAF3] truncate mt-0.5">
                       {savedLifeItems.length > 0
-                        ? `已救回 ${formatWorkDuration(
-                            savedLifeItems.reduce((acc, s) => acc + s.workMinutes, 0),
-                            wageProfile.hoursPerDay
-                          ).compact} 生命 · 冷凍庫 ${frozenItems.length} 件`
+                        ? t('workTimeBannerDescSaved', {
+                            time: savedWorkTotalStr,
+                            frozen: frozenItems.length,
+                          })
                         : wageProfile.configured
-                        ? `已套用你的真實薪資到全站卡片 · 冷凍庫 ${frozenItems.length} 件`
-                        : '設你的月薪／時薪，把價格換算成賣命上班時數＋冷凍庫冷靜'}
+                        ? t('workTimeBannerDescConfigured', { frozen: frozenItems.length })
+                        : t('workTimeBannerDescDefault')}
                     </div>
                   </div>
                 </div>
                 <span className="px-2.5 py-1 rounded-full bg-white border-2 border-[#18181B] text-[#18181B] text-[11px] font-black shrink-0 whitespace-nowrap">
-                  開啟 →
+                  {t('openArrow')}
                 </span>
               </button>
 
@@ -1018,32 +1078,32 @@ export const App: React.FC = () => {
                   type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="搜尋審批單、荒唐理由、關鍵字…"
+                  placeholder={t('searchPlaceholder')}
                   className="w-full rounded-2xl bg-white border-2 border-[#18181B] shadow-[2px_2px_0_#18181B] pl-10 pr-4 py-2.5 text-sm font-medium text-[#18181B] placeholder:text-[#71717A] focus:outline-none"
                 />
               </div>
 
-              {/* Channel Chips with Right-Edge Scroll Fade Hint */}
+              {/* Channel Chips */}
               <div className="relative">
                 <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 pr-8">
                   {[
-                    { id: 'hot' as const, label: '🔥 熱門' },
-                    { id: 'twist' as const, label: '🤯 神反轉特輯' },
-                    { id: 'all' as const, label: '🆕 全部最新' },
-                    { id: 'featured' as const, label: '✨ 精選' },
-                    ...CATEGORY_LIST.map((c) => ({ id: c.id, label: `${c.emoji} ${c.label}` })),
-                  ].map((tab) => (
+                    { id: 'hot' as const, label: t('filterHot') },
+                    { id: 'twist' as const, label: t('filterTwist') },
+                    { id: 'all' as const, label: t('filterAll') },
+                    { id: 'featured' as const, label: t('filterFeatured') },
+                    ...categoryList.map((c) => ({ id: c.id, label: `${c.emoji} ${c.label}` })),
+                  ].map((tabItem) => (
                     <button
-                      key={tab.id}
+                      key={tabItem.id}
                       type="button"
-                      onClick={() => setFeedFilter(tab.id)}
+                      onClick={() => setFeedFilter(tabItem.id)}
                       className={`px-3 py-1.5 rounded-full text-xs font-black shrink-0 border-2 border-[#18181B] transition-all cursor-pointer ${
-                        feedFilter === tab.id
+                        feedFilter === tabItem.id
                           ? 'bg-[#18181B] text-[#FFD43B] shadow-[2px_2px_0_#00A878]'
                           : 'bg-white text-[#18181B] hover:bg-[#FFF8D6]'
                       }`}
                     >
-                      {tab.label}
+                      {tabItem.label}
                     </button>
                   ))}
                 </div>
@@ -1053,8 +1113,7 @@ export const App: React.FC = () => {
                 />
               </div>
 
-              {/* Feed Error Recovery Banner (prevents iOS PWA blank hangs) */}
-              {feedError && (
+              {feedError && lang === 'zh-TW' && (
                 <div className="rounded-2xl bg-[#FFF0EE] border-2 border-[#18181B] p-4 flex items-center justify-between gap-3">
                   <span className="text-xs font-bold text-[#C81E1E]">{feedError}</span>
                   <button
@@ -1065,13 +1124,13 @@ export const App: React.FC = () => {
                     }}
                     className="px-3 py-1.5 rounded-full bg-[#18181B] text-[#FFD43B] text-xs font-black inline-flex items-center gap-1 shrink-0 cursor-pointer"
                   >
-                    <RefreshCw className="w-3.5 h-3.5" /> 重新整理
+                    <RefreshCw className="w-3.5 h-3.5" /> {t('retry')}
                   </button>
                 </div>
               )}
 
               {/* Plaza Cards Feed */}
-              {loadingFeed ? (
+              {loadingFeed && lang === 'zh-TW' ? (
                 <div className="space-y-3.5">
                   {[1, 2, 3].map((n) => (
                     <div
@@ -1093,29 +1152,25 @@ export const App: React.FC = () => {
               ) : filteredRequests.length === 0 ? (
                 <div className="rounded-3xl bg-white p-8 sm:p-10 text-center border-2 border-[#18181B] shadow-[4px_4px_0_#18181B]">
                   <div className="text-3xl mb-2">⚖️</div>
-                  <p className="text-sm font-black text-[#18181B] mb-1">
-                    這個頻道目前還沒有審批單
-                  </p>
-                  <p className="text-xs font-medium text-[#71717A] mb-5">
-                    搶頭香發一張想買的東西，讓大家幫你開庭公審！
-                  </p>
+                  <p className="text-sm font-black text-[#18181B] mb-1">{t('emptyFeedTitle')}</p>
+                  <p className="text-xs font-medium text-[#71717A] mb-5">{t('emptyFeedDesc')}</p>
                   <div className="flex flex-wrap items-center justify-center gap-2.5">
                     <button
                       type="button"
                       onClick={() => openCreateModalWith()}
                       className="px-5 py-2.5 rounded-full bg-[#00A878] border-2 border-[#18181B] shadow-[2px_2px_0_#18181B] text-white text-xs font-black cursor-pointer"
                     >
-                      提交第一張審批單
+                      {t('submitRequestBtn')}
                     </button>
                     <button
                       type="button"
                       onClick={() => {
-                        setLoadingFeed(true);
-                        void refreshPlazaOnce();
+                        setFeedFilter('hot');
+                        setSearchQuery('');
                       }}
                       className="px-4 py-2.5 rounded-full bg-[#FFD43B] border-2 border-[#18181B] text-[#18181B] text-xs font-black cursor-pointer inline-flex items-center gap-1"
                     >
-                      <RefreshCw className="w-3.5 h-3.5" /> 重新整理廣場
+                      <RefreshCw className="w-3.5 h-3.5" /> {t('retry')}
                     </button>
                   </div>
                 </div>
@@ -1139,13 +1194,13 @@ export const App: React.FC = () => {
                       onDelete={handleDeleteRequest}
                     />
                   ))}
-                  {publicRequests.length >= requestLimit && (
+                  {publicRequests.length >= requestLimit && lang === 'zh-TW' && (
                     <button
                       type="button"
                       onClick={() => setRequestLimit((n) => n + 30)}
                       className="w-full py-3 rounded-2xl bg-white hover:bg-[#FFF8D6] border-2 border-[#18181B] shadow-[3px_3px_0_#18181B] text-xs font-black text-[#18181B] cursor-pointer"
                     >
-                      載入更多歷史案件（目前顯示前 {requestLimit} 筆）
+                      +30 ({requestLimit})
                     </button>
                   )}
                 </div>
@@ -1161,19 +1216,19 @@ export const App: React.FC = () => {
               onRequireSignIn={async () => Boolean(await requireSignedInUser())}
               onCreateGroup={async (name, desc) => {
                 const signedIn = await requireSignedInUser();
-                if (!signedIn) throw new Error('請先登入 Google 帳號。');
+                if (!signedIn) throw new Error(t('toastSignInRequired'));
                 await createGroup({ uid: signedIn.uid, name, description: desc });
               }}
               onJoinGroup={async (code) => {
                 const signedIn = await requireSignedInUser();
-                if (!signedIn) throw new Error('請先登入 Google 帳號。');
+                if (!signedIn) throw new Error(t('toastSignInRequired'));
                 await joinGroupByInviteCode(signedIn.uid, code);
               }}
               onLeaveGroup={async (gid) => {
                 const signedIn = await requireSignedInUser();
                 if (!signedIn) return;
                 await leaveGroup(signedIn.uid, gid);
-                showToast('已退出私密群組');
+                showToast(`✅ ${t('signOut')}`);
               }}
               onOpenCreateForGroup={(gid) => {
                 setCreateForGroupId(gid);
@@ -1192,18 +1247,18 @@ export const App: React.FC = () => {
               uid={user?.uid ?? null}
               profile={profile}
               displayCurrency={displayCurrency}
-              allRequests={publicRequests}
+              allRequests={effectiveRequests}
               allVotes={allMergedVotes}
               watchedIds={watchedIds}
               onSignIn={async () => Boolean(await requireSignedInUser())}
               onSignOut={async () => {
                 await signOutUser();
-                showToast('已登出帳號');
+                showToast(`✅ ${t('signOut')}`);
               }}
               onUpdateAlias={async (alias) => {
                 if (!user) return;
                 await updateUserAlias(user.uid, alias);
-                showToast('已更新匿名暱稱！');
+                showToast(`✅ ${t('save')}`);
               }}
               onVote={handleVote}
               onToggleWatch={handleToggleWatch}
@@ -1214,41 +1269,17 @@ export const App: React.FC = () => {
             />
           )}
 
-          {/* Semantic Visible About & FAQ Footer (aligns visible page copy 100% with FAQPage / HowTo JSON-LD) */}
-          <footer
-            aria-label="關於消費法庭與常見問題"
-            className="mt-8 rounded-3xl bg-white border-2 border-[#18181B] shadow-[3px_3px_0_#18181B] p-4 sm:p-5 space-y-3"
-          >
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div>
-                <h2 className="text-sm font-black text-[#18181B]">
-                  ⚖️ 關於「消費法庭 Spend Court」
-                </h2>
-                <p className="text-[11px] font-medium text-[#52525B] mt-0.5 leading-relaxed">
-                  專為台灣與華語族群打造的免費防衝動消費陪審團。下單前開庭公審、換算珍奶與工時、立體動畫擲筊問天意或測月底乞丐超人指數，幽默幫你守住荷包。
-                </p>
-              </div>
+          {/* Localized About, FAQ, Sister Site & Organic Support Footer */}
+          <footer className="mt-8 rounded-3xl bg-white border-2 border-[#18181B] shadow-[3px_3px_0_#18181B] p-4 sm:p-5 space-y-3">
+            <div>
+              <h2 className="text-sm font-black text-[#18181B]">⚖️ {t('footerGuideTitle')}</h2>
+              <p className="text-[11px] font-medium text-[#52525B] mt-0.5 leading-relaxed">
+                {t('sidebarCourtDesc')}
+              </p>
             </div>
 
             <div className="divide-y divide-[#EFE6D2] border-t border-[#EFE6D2] pt-1">
-              {[
-                {
-                  q: '消費法庭 Spend Court 怎麼玩？',
-                  a: '點右下角「開庭」填寫想買的商品、金額與理由，選擇 1～72 小時冷靜期送往廣場或親友群，讓理性陪審團投票決定「准買」或「駁回」，並附上判官一言與毒舌初審幫你冷靜。',
-                },
-                {
-                  q: '需要付費或下載 App 嗎？支援哪些幣別？',
-                  a: '完全免費、免進商店下載！支援 NT$、HK$、¥、US$、JP¥ 五種幣別即時切換與珍奶／牛肉麵／工時物價換算，也支援 iPhone Safari「加入主畫面」與 Android Chrome 安裝成 PWA 獨立 App。',
-                },
-                {
-                  q: '可以不公開給陌生人，只讓另一半或朋友投票嗎？',
-                  a: '可以！切換到「群組」建立私密審批群即可產生專屬 8 碼邀請碼，只有受邀成員看得到群內消費單並互相把關預算。',
-                },
-                {
-                  q: '「擲筊問天意」和「乞丐超人指數」怎麼玩？',
-                  a: '點開任何案件詳情即可體驗立體動畫擲筊（聖筊、笑筊、陰筊與 8% 百年立筊神蹟）；點首頁「荒唐活動廳」輸入戶頭餘額與發薪日倒數，即可秒算月底生存等級與旋轉神反轉命運轉盤。',
-                },
-              ].map((item) => (
+              {dict.faqItems.map((item) => (
                 <details key={item.q} className="group py-2">
                   <summary className="list-none flex items-center justify-between gap-2 cursor-pointer text-xs font-black text-[#18181B]">
                     <span>{item.q}</span>
@@ -1263,7 +1294,6 @@ export const App: React.FC = () => {
               ))}
             </div>
 
-            {/* Sister Site + Organic Creator Sticker Support (zero hard-sell, centralized in monetization.ts) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <a
                 href={getSisterSiteUrl('footer_card')}
@@ -1274,11 +1304,9 @@ export const App: React.FC = () => {
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="text-xs font-black text-[#18181B]">
-                      🏝️ 姐妹免費社群：避雷島
-                    </div>
+                    <div className="text-xs font-black text-[#18181B]">{t('sisterSiteTitle')}</div>
                     <p className="text-[11px] font-medium text-[#451A03] mt-0.5 leading-snug">
-                      看真人消費、轉職、租房 7～90 天結局與後悔指數 →
+                      {t('sisterSiteDesc')}
                     </p>
                   </div>
                   <ExternalLink className="w-3.5 h-3.5 text-[#18181B] shrink-0 mt-0.5" />
@@ -1294,77 +1322,67 @@ export const App: React.FC = () => {
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="text-xs font-black text-[#18181B]">
-                      🐸 喜歡這個免費小工具？
-                    </div>
+                    <div className="text-xs font-black text-[#18181B]">{t('creatorSupportTitle')}</div>
                     <p className="text-[11px] font-medium text-[#006B4C] mt-0.5 leading-snug">
-                      免打賞！順手逛同作者「{CREATOR_STICKER.name}」LINE 貼圖支持我們 →
+                      {t('creatorSupportDesc')}
                     </p>
                   </div>
                   <ExternalLink className="w-3.5 h-3.5 text-[#18181B] shrink-0 mt-0.5" />
                 </div>
               </a>
             </div>
-            {(() => {
-              const tipJar = getOptionalTipJar('footer_note');
-              if (!tipJar) return null;
-              return (
-                <div className="text-center text-[11px] font-bold text-[#52525B]">
-                  <span>或自願贊助伺服器咖啡費：</span>
-                  <a
-                    href={tipJar.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() => trackMonetizeClick('footer_note', 'tip_jar')}
-                    className="ml-1 text-[#008F66] underline hover:text-[#18181B]"
-                  >
-                    🧋 {tipJar.label} →
-                  </a>
-                </div>
-              );
-            })()}
+
+            {tipJarFooter && (
+              <div className="text-center text-[11px] font-bold text-[#52525B]">
+                <a
+                  href={tipJarFooter.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => trackMonetizeClick('footer_note', 'tip_jar')}
+                  className="text-[#008F66] underline hover:text-[#18181B]"
+                >
+                  🧋 {tipJarFooter.label} →
+                </a>
+              </div>
+            )}
 
             <div className="pt-2 border-t border-dashed border-[#E5DAC2] flex items-center justify-between flex-wrap gap-2 text-[10px] font-bold text-[#71717A]">
-              <span>© 消費法庭 Spend Court · spend-court.cloud.run</span>
+              <span>© {t('brandName')} · spend-court.cloud.run</span>
               <div className="flex items-center gap-3 flex-wrap">
                 <a href="/guide/impulse-shopping" className="hover:text-[#18181B] underline">
-                  防衝動指南
+                  {t('footerGuideLink')}
                 </a>
                 <a href="/privacy" className="hover:text-[#18181B] underline">
-                  隱私權政策
+                  {t('footerPrivacyLink')}
                 </a>
                 <a href="/llms.txt" className="hover:text-[#18181B] underline">
-                  AI 摘要 (llms.txt)
+                  {t('footerLlmsLink')}
                 </a>
                 <a href="/sitemap.xml" className="hover:text-[#18181B] underline">
-                  網站地圖
+                  {t('footerSitemapLink')}
                 </a>
               </div>
             </div>
           </footer>
         </main>
 
-        {/* Desktop Right Sticky Sidebar (Neo-Taipei Pop Cards) */}
-        <aside
-          aria-label="快速操作與即時看板"
-          className="hidden lg:flex flex-col gap-4 w-[320px] shrink-0 sticky top-24"
-        >
-          {/* Quick Courtroom Actions */}
+        {/* Desktop Right Sticky Sidebar */}
+        <aside className="hidden lg:flex flex-col gap-4 w-[320px] shrink-0 sticky top-24">
           <div className="rounded-3xl bg-white p-5 border-2 border-[#18181B] shadow-[4px_4px_0_#18181B] space-y-3">
             <div className="flex items-center gap-2 text-sm font-black text-[#18181B]">
               <Gavel className="w-4 h-4 text-[#00A878]" />
-              <span>馬上開庭公審</span>
+              <span>{t('sidebarCourtTitle')}</span>
             </div>
             <p className="text-xs font-medium text-[#52525B] leading-relaxed">
-              手癢想下單？先把商品與荒唐理由丟上來，讓陪審團決定要不要把你打醒！
+              {t('sidebarCourtDesc')}
             </p>
             <button
               type="button"
               onClick={() => openCreateModalWith()}
-              className="w-full py-3 rounded-2xl bg-[#00A878] hover:bg-[#008F66] border-2 border-[#18181B] shadow-[3px_3px_0_#18181B] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none text-white text-xs font-black inline-flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full py-3 rounded-2xl bg-[#00A878] hover:bg-[#008F66] border-2 border-[#18181B] shadow-[3px_3px_0_#18181B] text-white text-xs font-black inline-flex items-center justify-center gap-2 cursor-pointer"
             >
               <FilePlus2 className="w-4 h-4" />
-              提交購買審批單
+              {t('submitRequestBtn')}
             </button>
             <button
               type="button"
@@ -1372,7 +1390,7 @@ export const App: React.FC = () => {
               className="w-full py-2.5 rounded-2xl bg-[#18181B] hover:opacity-95 border-2 border-[#18181B] shadow-[2px_2px_0_#00A878] text-[#FFD43B] text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Clock className="w-4 h-4" />
-              生命工時抑制器 / Chrome 外掛
+              {t('openWorkTimeBtn')}
             </button>
             <button
               type="button"
@@ -1380,16 +1398,15 @@ export const App: React.FC = () => {
               className="w-full py-2.5 rounded-2xl bg-[#FFD43B] hover:bg-[#F5C423] border-2 border-[#18181B] shadow-[2px_2px_0_#18181B] text-[#18181B] text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Flame className="w-4 h-4 text-[#FF4D3D]" />
-              進入荒唐活動廳
+              {t('openArcadeBtn')}
             </button>
           </div>
 
-          {/* Real-User-Only LIVE Dashboard (excludes sample cases!) */}
           <div className="rounded-3xl bg-white p-5 border-2 border-[#18181B] shadow-[4px_4px_0_#18181B] space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-black text-[#18181B] flex items-center gap-1.5">
                 <ShieldCheck className="w-4 h-4 text-[#00A878]" />
-                真實開庭戰況
+                {t('liveStatsTitle')}
               </span>
               <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-[#2563EB] text-white border border-[#18181B]">
                 LIVE
@@ -1397,50 +1414,48 @@ export const App: React.FC = () => {
             </div>
             <div className="grid grid-cols-2 gap-2.5">
               <div className="rounded-2xl bg-[#FFFBF2] border border-[#E7DEC8] p-3">
-                <div className="text-[10px] font-bold text-[#71717A]">真實進行中</div>
+                <div className="text-[10px] font-bold text-[#71717A]">{t('liveActiveCases')}</div>
                 <div className="text-lg font-black text-[#18181B] tabular-nums mt-0.5">
-                  {realPlazaStats.activeCount} 件
+                  {realPlazaStats.activeCount} {t('unitCases')}
                 </div>
               </div>
               <div className="rounded-2xl bg-[#FFFBF2] border border-[#E7DEC8] p-3">
-                <div className="text-[10px] font-bold text-[#71717A]">真實投票數</div>
+                <div className="text-[10px] font-bold text-[#71717A]">{t('liveTotalVotes')}</div>
                 <div className="text-lg font-black text-[#00A878] tabular-nums mt-0.5">
-                  {realPlazaStats.totalVotes} 票
+                  {realPlazaStats.totalVotes} {t('unitVotes')}
                 </div>
               </div>
               <div className="rounded-2xl bg-[#FFFBF2] border border-[#E7DEC8] p-3">
-                <div className="text-[10px] font-bold text-[#71717A]">真實勸退率</div>
+                <div className="text-[10px] font-bold text-[#71717A]">{t('liveRejectRate')}</div>
                 <div className="text-lg font-black text-[#FF4D3D] tabular-nums mt-0.5">
                   {realPlazaStats.rejectRate}%
                 </div>
               </div>
               <div className="rounded-2xl bg-[#FFFBF2] border border-[#E7DEC8] p-3">
-                <div className="text-[10px] font-bold text-[#71717A]">真實送審總額</div>
+                <div className="text-[10px] font-bold text-[#71717A]">{t('liveTotalAmount')}</div>
                 <div className="text-sm font-black text-[#18181B] tabular-nums mt-1 truncate">
                   {formatMoney(
                     fromTwd(realPlazaStats.totalAmountTwd, displayCurrency),
-                    displayCurrency
+                    displayCurrency,
+                    lang
                   )}
                 </div>
               </div>
             </div>
             {realPlazaStats.sampleCount > 0 && (
               <p className="text-[10px] font-semibold text-[#71717A]">
-                ※ 廣場另有 {realPlazaStats.sampleCount} 筆標註「範例」的趣味題庫供試玩，不計入上方真實統計。
+                {t('liveSampleNote', { count: realPlazaStats.sampleCount })}
               </p>
             )}
           </div>
 
-          {/* Push Notifications & PWA Card */}
           <div className="rounded-3xl bg-white p-5 border-2 border-[#18181B] shadow-[4px_4px_0_#18181B] space-y-3">
             <div className="text-xs font-black text-[#18181B] flex items-center gap-1.5">
               <Bell className="w-4 h-4 text-[#FF4D3D]" />
-              通知推送與安裝 App
+              {t('notifCardTitle')}
             </div>
             <p className="text-[11px] font-medium text-[#52525B] leading-relaxed">
-              {notifPermission === 'granted'
-                ? '系統推送已開啟！收到新判決或圍觀動態時將即時彈出提醒。'
-                : '開啟推送通知，第一時間收到陌生判官對你審批單的裁決與神吐槽。'}
+              {notifPermission === 'granted' ? t('notifCardEnabled') : t('notifCardDisabled')}
             </p>
             <div className="flex flex-col gap-2">
               <button
@@ -1448,7 +1463,7 @@ export const App: React.FC = () => {
                 onClick={() => setShowNotifications(true)}
                 className="w-full py-2 rounded-xl bg-[#E6FAF3] hover:bg-[#CCF3E6] border-2 border-[#18181B] text-[#18181B] text-xs font-black cursor-pointer"
               >
-                {notifPermission === 'granted' ? '管理通知偏好' : '開啟系統推送通知'}
+                {notifPermission === 'granted' ? t('notifManageBtn') : t('notifEnableBtn')}
               </button>
               {!isInstalledPwa && (
                 <button
@@ -1457,7 +1472,7 @@ export const App: React.FC = () => {
                   className="w-full py-2 rounded-xl bg-white hover:bg-[#FFF8D6] border-2 border-[#18181B] text-[#18181B] text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  安裝成 PWA 獨立應用
+                  {t('pwaInstallBtn')}
                 </button>
               )}
             </div>
@@ -1465,13 +1480,10 @@ export const App: React.FC = () => {
         </aside>
       </div>
 
-      {/* Mobile Floating Pop Pill Bottom Dock + Bold Yellow Create Button */}
+      {/* Mobile Floating Bottom Dock */}
       <div className="lg:hidden fixed bottom-3 inset-x-3 mb-safe z-30 pointer-events-none">
         <div className="max-w-[520px] mx-auto flex items-center gap-2 pointer-events-auto">
-          <nav
-            aria-label="行動版底部導覽"
-            className="flex-1 bg-white/95 backdrop-blur-md border-2 border-[#18181B] shadow-[4px_4px_0_#18181B] rounded-full h-14 px-2 grid grid-cols-4 items-center"
-          >
+          <nav className="flex-1 bg-white/95 backdrop-blur-md border-2 border-[#18181B] shadow-[4px_4px_0_#18181B] rounded-full h-14 px-2 grid grid-cols-4 items-center">
             <button
               type="button"
               onClick={() => setActiveTab('plaza')}
@@ -1480,7 +1492,7 @@ export const App: React.FC = () => {
               }`}
             >
               <Home className="w-4.5 h-4.5" />
-              <span>廣場</span>
+              <span className="truncate max-w-[60px]">{t('navPlaza')}</span>
             </button>
 
             <button
@@ -1491,7 +1503,7 @@ export const App: React.FC = () => {
               }`}
             >
               <Users className="w-4.5 h-4.5" />
-              <span>群組</span>
+              <span className="truncate max-w-[60px]">{t('navGroups')}</span>
             </button>
 
             <button
@@ -1502,7 +1514,7 @@ export const App: React.FC = () => {
               <span className="w-6 h-6 rounded-full bg-[#18181B] text-[#FFD43B] flex items-center justify-center">
                 <ArrowUp className="w-3.5 h-3.5" />
               </span>
-              <span>回頂部</span>
+              <span className="truncate max-w-[60px]">{t('navTop')}</span>
             </button>
 
             <button
@@ -1513,20 +1525,21 @@ export const App: React.FC = () => {
               }`}
             >
               <UserIcon className="w-4.5 h-4.5" />
-              <span>我的</span>
+              <span className="truncate max-w-[60px]">{t('navProfile')}</span>
             </button>
           </nav>
 
-          {/* Bold Tactile Create FAB integrated beside the Pill Dock */}
           <button
             type="button"
             onClick={() => openCreateModalWith()}
             className="w-14 h-14 rounded-full bg-[#FFD43B] hover:bg-[#F5C423] border-2 border-[#18181B] shadow-[4px_4px_0_#18181B] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none text-[#18181B] flex flex-col items-center justify-center shrink-0 cursor-pointer"
-            title="提交購買審批單"
-            aria-label="提交購買審批單"
+            title={t('submitRequestBtn')}
+            aria-label={t('submitRequestBtn')}
           >
             <FilePlus2 className="w-5 h-5 stroke-[2.5]" />
-            <span className="text-[9px] font-black leading-none mt-0.5">開庭</span>
+            <span className="text-[9px] font-black leading-none mt-0.5 truncate max-w-[46px]">
+              {t('navPostShort')}
+            </span>
           </button>
         </div>
       </div>
@@ -1549,7 +1562,7 @@ export const App: React.FC = () => {
 
       {showBlindReview && (
         <BlindReviewModal
-          requests={publicRequests}
+          requests={effectiveRequests}
           votedRequestIds={myVotedPublicIds}
           displayCurrency={displayCurrency}
           onClose={() => setShowBlindReview(false)}
@@ -1671,7 +1684,6 @@ export const App: React.FC = () => {
         />
       )}
 
-      {/* Toast (above modals) */}
       {toast && (
         <div
           role="status"

@@ -13,15 +13,16 @@ import {
 } from 'lucide-react';
 import type { ApprovalRequest, CurrencyCode, VoteDecision, VoteRecord } from '../types';
 import {
-  CATEGORIES,
-  PRESET_REMARKS,
   formatMoney,
   formatRemaining,
   formatRelativeTime,
   fromTwd,
+  getCategoryMeta,
+  getPresetRemarks,
   getVerdictStatus,
 } from '../utils/judgeEngine';
 import { computeWorkCost, type WageProfile } from '../services/workTimeService';
+import { useI18n } from '../i18n';
 
 interface RequestCardProps {
   request: ApprovalRequest;
@@ -41,7 +42,7 @@ interface RequestCardProps {
 }
 
 export function isSampleRequest(req: ApprovalRequest): boolean {
-  return req.id.startsWith('seed_') || req.ownerId.startsWith('seed_');
+  return req.id.startsWith('seed_') || req.ownerId.startsWith('seed_') || req.ownerId === 'system_seed';
 }
 
 export const RequestCard: React.FC<RequestCardProps> = ({
@@ -57,15 +58,17 @@ export const RequestCard: React.FC<RequestCardProps> = ({
   onToggleWatch,
   onOpenPoster,
 }) => {
+  const { lang, t } = useI18n();
   const [draftDecision, setDraftDecision] = useState<VoteDecision | null>(null);
   const [comment, setComment] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const isSample = isSampleRequest(request);
-  const isPlotTwist = request.id.startsWith('seed_twist_');
-  const verdict = getVerdictStatus(request);
-  const remaining = formatRemaining(request.expiresAt);
-  const cat = CATEGORIES[request.category] ?? CATEGORIES.lifestyle;
+  const isPlotTwist = request.id.startsWith('seed_twist_') || request.id.endsWith('_catbox');
+  const verdict = getVerdictStatus(request, lang);
+  const remaining = formatRemaining(request.expiresAt, lang);
+  const cat = getCategoryMeta(request.category, lang);
+  const presets = getPresetRemarks(lang);
 
   const remarksWithText = useMemo(
     () =>
@@ -78,7 +81,7 @@ export const RequestCard: React.FC<RequestCardProps> = ({
 
   const showConverted = displayCurrency !== request.currency;
   const convertedPrice = showConverted ? fromTwd(request.priceTwd, displayCurrency) : null;
-  const avatarChar = request.authorAlias.slice(0, 1) || '理';
+  const avatarChar = request.authorAlias.slice(0, 1).toUpperCase() || '⚖️';
 
   const handleOpenDraft = (e: React.MouseEvent, decision: VoteDecision) => {
     e.stopPropagation();
@@ -120,27 +123,27 @@ export const RequestCard: React.FC<RequestCardProps> = ({
               </span>
               {isSample && (
                 <span className="px-1.5 py-0.5 rounded bg-[#F4F4F5] border border-[#A1A1AA] text-[#52525B] text-[9px] font-black">
-                  範例
+                  {t('sampleBadge')}
                 </span>
               )}
               {isPlotTwist && (
                 <span className="px-1.5 py-0.5 rounded bg-[#FF4D3D] text-white text-[9px] font-black">
-                  🤯 神反轉
+                  🤯 {t('twistBadge')}
                 </span>
               )}
               {request.featured && !isPlotTwist && (
                 <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#FFD43B] border border-[#18181B] text-[#18181B] text-[9px] font-black">
-                  <Sparkles className="w-2.5 h-2.5" /> 精選
+                  <Sparkles className="w-2.5 h-2.5" /> {t('featuredBadge')}
                 </span>
               )}
               {request.resisted && (
                 <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#E6FAF3] border border-[#00A878] text-[#008F66] text-[9px] font-black">
-                  <ShieldCheck className="w-2.5 h-2.5" /> 忍住沒買
+                  <ShieldCheck className="w-2.5 h-2.5" /> {t('stampRejected')}
                 </span>
               )}
             </div>
             <div className="text-[10px] font-semibold text-[#71717A]">
-              {formatRelativeTime(request.createdAt)} · {cat.emoji} {cat.label}
+              {formatRelativeTime(request.createdAt, lang)} · {cat.emoji} {cat.label}
             </div>
           </div>
         </div>
@@ -155,10 +158,10 @@ export const RequestCard: React.FC<RequestCardProps> = ({
                   ? 'bg-[#2563EB] text-white shadow-[2px_2px_0_#18181B]'
                   : 'bg-[#EFF6FF] text-[#1D4ED8] hover:bg-[#DBEAFE]'
               }`}
-              title="圍觀本案後續"
+              title={t('watchBtn')}
             >
               <Eye className="w-3 h-3" />
-              <span>{isWatching ? '吃瓜' : '圍觀'}</span>
+              <span>{isWatching ? t('watchingBtn') : t('watchBtn')}</span>
               {request.watcherCount > 0 && (
                 <span className="tabular-nums">{request.watcherCount}</span>
               )}
@@ -168,7 +171,7 @@ export const RequestCard: React.FC<RequestCardProps> = ({
             type="button"
             onClick={() => onOpenPoster(request, topRemark?.comment)}
             className="p-1.5 rounded-xl bg-[#FFFBF2] border-2 border-[#18181B] text-[#18181B] hover:bg-[#FFD43B] transition-colors cursor-pointer"
-            title="蓋章判決書 / 分享"
+            title={t('posterBtn')}
           >
             <Share2 className="w-3.5 h-3.5" />
           </button>
@@ -183,11 +186,11 @@ export const RequestCard: React.FC<RequestCardProps> = ({
           </h3>
           <div className="text-right shrink-0">
             <span className="inline-block px-2 py-0.5 rounded-lg bg-[#FF4D3D] border-2 border-[#18181B] shadow-[2px_2px_0_#18181B] text-[16px] font-black text-white tabular-nums">
-              {formatMoney(request.price, request.currency)}
+              {formatMoney(request.price, request.currency, lang)}
             </span>
             {showConverted && convertedPrice !== null && (
               <div className="text-[10px] font-bold text-[#71717A] tabular-nums mt-0.5">
-                ≈ {formatMoney(convertedPrice, displayCurrency)}
+                ≈ {formatMoney(convertedPrice, displayCurrency, lang)}
               </div>
             )}
           </div>
@@ -201,14 +204,18 @@ export const RequestCard: React.FC<RequestCardProps> = ({
           {wageProfile?.configured && (
             <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#18181B] text-[#FFD43B] text-[10px] font-black tabular-nums">
               <span>⏱️</span>
-              <span>你要上班 {computeWorkCost(request.priceTwd, wageProfile).compactLabel}</span>
+              <span>
+                {t('workHoursLabel', {
+                  time: computeWorkCost(request.priceTwd, wageProfile, lang).compactLabel,
+                })}
+              </span>
             </div>
           )}
         </div>
 
         <p className="mt-2 text-[13px] text-[#27272A] font-medium leading-relaxed line-clamp-3 break-words">
           <span className="inline-block px-1.5 py-0.2 rounded bg-[#18181B] text-[#FFD43B] text-[10px] font-black mr-1.5 align-middle">
-            理由
+            {t('reasonTag')}
           </span>
           {request.reason}
         </p>
@@ -217,12 +224,13 @@ export const RequestCard: React.FC<RequestCardProps> = ({
       {/* Compact Progress Bar */}
       <div className="mb-2.5">
         <div className="flex items-center justify-between text-[11px] mb-1 tabular-nums">
-          <span className="font-black text-[#18181B] inline-flex items-center gap-1">
+          <span className="font-black text-[#18181B] inline-flex items-center gap-1 flex-wrap">
             {verdict.totalVotes >= 20 && <Flame className="w-3 h-3 text-[#FF4D3D]" />}
-            {verdict.totalVotes} 人表態
+            {t('votesSummary', { total: verdict.totalVotes })}
             {verdict.totalVotes > 0 && (
               <span className="font-bold text-[#71717A]">
-                （准 {verdict.approvePct}% / 駁 {100 - verdict.approvePct}%）
+                ({t('approveShort', { pct: verdict.approvePct })} /{' '}
+                {t('rejectShort', { pct: 100 - verdict.approvePct })})
               </span>
             )}
           </span>
@@ -238,7 +246,7 @@ export const RequestCard: React.FC<RequestCardProps> = ({
         </div>
       </div>
 
-      {/* Vote Row (1-tap right on feed) */}
+      {/* Vote Row */}
       <div onClick={(e) => e.stopPropagation()}>
         {userVote ? (
           <div
@@ -248,31 +256,33 @@ export const RequestCard: React.FC<RequestCardProps> = ({
                 : 'bg-[#FFF0EE] text-[#C81E1E]'
             }`}
           >
-            <span className="inline-flex items-center gap-1.5">
+            <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
               {userVote.decision === 'approve' ? (
-                <CheckCircle2 className="w-3.5 h-3.5" />
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
               ) : (
-                <XCircle className="w-3.5 h-3.5" />
+                <XCircle className="w-3.5 h-3.5 shrink-0" />
               )}
-              已蓋章：{userVote.decision === 'approve' ? '通過（准買）' : '駁回（冷靜）'}
+              <span className="truncate">
+                {userVote.decision === 'approve' ? t('votedApproved') : t('votedRejected')}
+              </span>
             </span>
             <button
               type="button"
               onClick={() => onOpenPoster(request, userVote.comment || topRemark?.comment)}
-              className="underline cursor-pointer"
+              className="underline cursor-pointer shrink-0 whitespace-nowrap"
             >
-              判決書
+              {t('openPosterLink')}
             </button>
           </div>
         ) : remaining.expired ? (
-          <div className="rounded-xl px-3 py-2 bg-[#F4F4F5] border-2 border-[#18181B] text-xs font-black flex items-center justify-between">
-            <span>已結案 · {verdict.stampText}</span>
+          <div className="rounded-xl px-3 py-2 bg-[#F4F4F5] border-2 border-[#18181B] text-xs font-black flex items-center justify-between gap-2">
+            <span className="truncate">{t('caseClosed', { label: verdict.stampText })}</span>
             <button
               type="button"
               onClick={() => onOpenPoster(request, topRemark?.comment)}
-              className="text-[#00A878] underline cursor-pointer"
+              className="text-[#00A878] underline cursor-pointer shrink-0"
             >
-              看判決書
+              {t('openPosterLink')}
             </button>
           </div>
         ) : (
@@ -281,50 +291,48 @@ export const RequestCard: React.FC<RequestCardProps> = ({
               <button
                 type="button"
                 onClick={(e) => handleOpenDraft(e, 'approve')}
-                className={`py-2 rounded-2xl border-2 border-[#18181B] text-[13px] font-black transition-all cursor-pointer flex items-center justify-center gap-1 shadow-[3px_3px_0_#18181B] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none ${
+                className={`py-2 px-2 rounded-2xl border-2 border-[#18181B] text-[13px] font-black transition-all cursor-pointer flex items-center justify-center gap-1 shadow-[3px_3px_0_#18181B] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none ${
                   draftDecision === 'approve'
                     ? 'bg-[#007A57] text-[#FFD43B]'
                     : 'bg-[#00A878] text-white hover:bg-[#008F66]'
                 }`}
               >
-                <span>准買！通過</span>
-                {verdict.totalVotes > 0 && (
-                  <span className="text-xs opacity-90 tabular-nums">{request.approveCount}</span>
-                )}
+                <span className="truncate">
+                  {t('approveBtn', { n: verdict.totalVotes > 0 ? request.approveCount : '' }).trim()}
+                </span>
               </button>
               <button
                 type="button"
                 onClick={(e) => handleOpenDraft(e, 'reject')}
-                className={`py-2 rounded-2xl border-2 border-[#18181B] text-[13px] font-black transition-all cursor-pointer flex items-center justify-center gap-1 shadow-[3px_3px_0_#18181B] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none ${
+                className={`py-2 px-2 rounded-2xl border-2 border-[#18181B] text-[13px] font-black transition-all cursor-pointer flex items-center justify-center gap-1 shadow-[3px_3px_0_#18181B] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none ${
                   draftDecision === 'reject'
                     ? 'bg-[#D92D20] text-[#FFD43B]'
                     : 'bg-[#FF4D3D] text-white hover:bg-[#E03A2B]'
                 }`}
               >
-                <span>冷靜！駁回</span>
-                {verdict.totalVotes > 0 && (
-                  <span className="text-xs opacity-90 tabular-nums">{request.rejectCount}</span>
-                )}
+                <span className="truncate">
+                  {t('rejectBtn', { n: verdict.totalVotes > 0 ? request.rejectCount : '' }).trim()}
+                </span>
               </button>
             </div>
 
             {draftDecision && (
               <div className="mt-2.5 rounded-xl bg-[#FFFBF2] border-2 border-[#18181B] p-2.5">
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className="text-[11px] font-black text-[#18181B] flex items-center gap-1">
-                    <Gavel className="w-3 h-3 text-[#00A878]" />
-                    附上一句判官一言（選填）
+                <div className="flex items-center justify-between mb-1.5 gap-2">
+                  <span className="text-[11px] font-black text-[#18181B] flex items-center gap-1 min-w-0 truncate">
+                    <Gavel className="w-3 h-3 text-[#00A878] shrink-0" />
+                    <span className="truncate">{t('writeRemarkTitle')}</span>
                   </span>
                   <button
                     type="button"
                     onClick={() => setDraftDecision(null)}
-                    className="text-[10px] font-bold text-[#71717A] cursor-pointer"
+                    className="text-[10px] font-bold text-[#71717A] cursor-pointer shrink-0"
                   >
-                    取消
+                    {t('cancel')}
                   </button>
                 </div>
                 <div className="flex flex-wrap gap-1 mb-2">
-                  {PRESET_REMARKS[draftDecision].slice(0, 3).map((preset) => (
+                  {presets[draftDecision].slice(0, 3).map((preset) => (
                     <button
                       key={preset}
                       type="button"
@@ -343,7 +351,7 @@ export const RequestCard: React.FC<RequestCardProps> = ({
                     maxLength={160}
                     value={comment}
                     onChange={(e) => setComment(e.target.value)}
-                    placeholder="寫句神吐槽或直接蓋章…"
+                    placeholder={t('remarkPlaceholder')}
                     className="flex-1 min-w-0 w-full rounded-xl bg-white border-2 border-[#18181B] px-2.5 py-1.5 text-xs text-[#18181B] focus:outline-none"
                   />
                   <button
@@ -354,7 +362,7 @@ export const RequestCard: React.FC<RequestCardProps> = ({
                       draftDecision === 'approve' ? 'bg-[#00A878]' : 'bg-[#FF4D3D]'
                     }`}
                   >
-                    {submitting ? '…' : '蓋章'}
+                    {submitting ? '…' : t('submitVoteBtn')}
                   </button>
                 </div>
               </div>
@@ -363,23 +371,21 @@ export const RequestCard: React.FC<RequestCardProps> = ({
         )}
       </div>
 
-      {/* Slim Footer Strip: Top 1 Remark Preview + Tap-to-Detail Cue */}
+      {/* Slim Footer Strip */}
       <div className="mt-2.5 pt-2 border-t border-dashed border-[#E5DAC2] flex items-center justify-between gap-2 text-[11px]">
         <div className="min-w-0 flex-1 flex items-center gap-1.5 text-[#3F3F46] truncate">
           <MessageSquareText className="w-3.5 h-3.5 text-[#00A878] shrink-0" />
           {topRemark ? (
             <span className="truncate font-medium">
-              <strong className="text-[#18181B]">{topRemark.voterAlias}：</strong>
+              <strong className="text-[#18181B]">{topRemark.voterAlias}: </strong>
               {topRemark.comment}
             </span>
           ) : (
-            <span className="text-[#71717A] font-medium truncate">
-              點卡片看毒舌初審 · 🙏 擲筊問天意
-            </span>
+            <span className="text-[#71717A] font-medium truncate">{t('tapForDetailHint')}</span>
           )}
         </div>
         <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-[#FFF8D6] border border-[#18181B] text-[10px] font-black text-[#18181B] shrink-0">
-          🙏 擲筊/詳情
+          🙏 {t('moonBlockBtn')}
           <ChevronRight className="w-3 h-3" />
         </span>
       </div>

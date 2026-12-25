@@ -3,7 +3,6 @@ import {
   Award,
   Check,
   Edit3,
-  Eye,
   Gavel,
   LogOut,
   ShieldCheck,
@@ -16,18 +15,14 @@ import type {
   VoteDecision,
   VoteRecord,
 } from '../types';
-import {
-  formatMoney,
-  fromTwd,
-  getJudgeRank,
-} from '../utils/judgeEngine';
+import { formatMoney, fromTwd, getJudgeRank } from '../utils/judgeEngine';
 import { RequestCard } from './RequestCard';
 import {
-  CREATOR_STICKER,
   getLineStickerStoreUrl,
   getOptionalTipJar,
   trackMonetizeClick,
 } from '../utils/monetization';
+import { useI18n } from '../i18n';
 
 interface ProfileViewProps {
   uid: string | null;
@@ -64,6 +59,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onConfirmResisted,
   onDeleteRequest,
 }) => {
+  const { lang, t } = useI18n();
   const [subTab, setSubTab] = useState<'mine' | 'judged' | 'watched'>('mine');
   const [editingAlias, setEditingAlias] = useState(false);
   const [aliasDraft, setAliasDraft] = useState('');
@@ -75,27 +71,27 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           <Award className="w-8 h-8" />
         </div>
         <h3 className="text-lg font-extrabold text-[#18181B] mb-1.5">
-          領取你的「消費法庭」執照
+          {t('profileLicenseTitle')}
         </h3>
         <p className="text-xs text-[#6E7C76] leading-relaxed mb-5">
-          登入後會自動配發匿名編號（如理性消費者4460331），累積審案晉升頭銜（實習書記官 → 鐵面御史 → 終極錢包守護神），並記錄你成功守住了多少錢！
+          {t('profileLicenseDesc')}
         </p>
         <button
           type="button"
           onClick={() => void onSignIn()}
           className="px-6 py-2.5 rounded-full bg-[#00A878] text-white text-sm font-bold hover:bg-[#008F66] cursor-pointer"
         >
-          使用 Google 帳號登入
+          {t('profileSignInBtn')}
         </button>
       </div>
     );
   }
 
-  const rank = getJudgeRank(profile.totalVotesCast);
+  const rank = getJudgeRank(profile.totalVotesCast, lang);
   const savedDisplay =
     displayCurrency === 'TWD'
-      ? formatMoney(Math.round(profile.totalSavedTwd), 'TWD')
-      : formatMoney(fromTwd(profile.totalSavedTwd, displayCurrency), displayCurrency);
+      ? formatMoney(Math.round(profile.totalSavedTwd), 'TWD', lang)
+      : formatMoney(fromTwd(profile.totalSavedTwd, displayCurrency), displayCurrency, lang);
 
   const votesByReq = new Map<string, VoteRecord[]>();
   const myVotesByReq = new Map<string, VoteRecord>();
@@ -119,9 +115,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     setEditingAlias(false);
   };
 
+  const tipJar = getOptionalTipJar('profile_earned');
+
   return (
     <div className="space-y-4">
-      {/* Rank & Savings Hero Card */}
       <div className="rounded-3xl bg-gradient-to-br from-[#1D4ED8] to-[#00A878] text-white p-5 shadow-lg relative overflow-hidden">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -159,7 +156,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       setEditingAlias(true);
                     }}
                     className="text-white/65 hover:text-white cursor-pointer"
-                    title="修改匿名暱稱"
                   >
                     <Edit3 className="w-3.5 h-3.5" />
                   </button>
@@ -173,19 +169,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             onClick={() => void onSignOut()}
             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-[11px] text-white/85 cursor-pointer shrink-0"
           >
-            <LogOut className="w-3 h-3" /> 登出
+            <LogOut className="w-3 h-3" /> {t('signOut')}
           </button>
         </div>
 
-        {/* Rank Progress */}
         <div className="mt-4">
-          <div className="flex justify-between text-[11px] text-white/75 mb-1">
-            <span>已審理 {profile.totalVotesCast} 件案件</span>
-            <span>
-              {rank.nextTitle && rank.nextAt
-                ? `距離「${rank.nextTitle}」還差 ${Math.max(0, rank.nextAt - profile.totalVotesCast)} 案`
-                : '已達最高判官殿堂！'}
-            </span>
+          <div className="flex justify-between text-[11px] text-white/75 mb-1 tabular-nums">
+            <span>{t('votesSummary', { total: profile.totalVotesCast })}</span>
+            <span>{rank.nextTitle && rank.nextAt ? `→ ${rank.nextTitle} (${rank.nextAt})` : '👑 MAX'}</span>
           </div>
           <div className="h-1.5 w-full rounded-full bg-white/15 overflow-hidden">
             <div
@@ -195,11 +186,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           </div>
         </div>
 
-        {/* Savings & Stats Grid */}
         <div className="mt-4 grid grid-cols-3 gap-2">
           <div className="rounded-2xl bg-white/10 p-3">
             <div className="text-[10px] text-white/70 flex items-center gap-1">
-              <ShieldCheck className="w-3 h-3 text-[#9AE3C4]" /> 守護金額
+              <ShieldCheck className="w-3 h-3 text-[#9AE3C4]" /> {t('profileSavedLabel')}
             </div>
             <div className="text-base font-black text-[#FFD43B] tabular-nums mt-0.5 truncate">
               {savedDisplay}
@@ -207,65 +197,44 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           </div>
           <div className="rounded-2xl bg-white/10 p-3">
             <div className="text-[10px] text-white/70 flex items-center gap-1">
-              <Gavel className="w-3 h-3" /> 勸退次數
+              <Gavel className="w-3 h-3" /> {t('profileRejectedLabel')}
             </div>
-            <div className="text-base font-black tabular-nums mt-0.5">
-              {profile.totalRejected}
-            </div>
+            <div className="text-base font-black tabular-nums mt-0.5">{profile.totalRejected}</div>
           </div>
           <div className="rounded-2xl bg-white/10 p-3">
             <div className="text-[10px] text-white/70 flex items-center gap-1">
-              <Wallet className="w-3 h-3" /> 准買次數
+              <Wallet className="w-3 h-3" /> {t('profileApprovedLabel')}
             </div>
-            <div className="text-base font-black tabular-nums mt-0.5">
-              {profile.totalApproved}
-            </div>
+            <div className="text-base font-black tabular-nums mt-0.5">{profile.totalApproved}</div>
           </div>
         </div>
       </div>
 
-      {/* Sub-tabs */}
       <div className="grid grid-cols-3 gap-2 bg-white p-1.5 rounded-2xl border border-[#E7DEC8]">
         {[
-          { id: 'mine' as const, label: `我發的單 (${myRequests.length})` },
-          { id: 'judged' as const, label: `我審的單 (${judgedRequests.length})` },
-          { id: 'watched' as const, label: `我圍觀的 (${watchedRequests.length})` },
-        ].map((t) => (
+          { id: 'mine' as const, label: t('profileTabMine', { n: myRequests.length }) },
+          { id: 'judged' as const, label: t('profileTabJudged', { n: judgedRequests.length }) },
+          { id: 'watched' as const, label: t('profileTabWatched', { n: watchedRequests.length }) },
+        ].map((tb) => (
           <button
-            key={t.id}
+            key={tb.id}
             type="button"
-            onClick={() => setSubTab(t.id)}
+            onClick={() => setSubTab(tb.id)}
             className={`py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
-              subTab === t.id
-                ? 'bg-[#00A878] text-white'
-                : 'text-[#61706A] hover:bg-[#F7F1E3]'
+              subTab === tb.id ? 'bg-[#00A878] text-white' : 'text-[#61706A] hover:bg-[#F7F1E3]'
             }`}
           >
-            {t.label}
+            {tb.label}
           </button>
         ))}
       </div>
 
-      {/* Filtered List */}
       {shownList.length === 0 ? (
         <div className="rounded-2xl bg-white p-8 text-center border border-[#E7DEC8]">
           <div className="text-2xl mb-2">
             {subTab === 'mine' ? '📝' : subTab === 'judged' ? '⚖️' : '👀'}
           </div>
-          <p className="text-sm font-bold text-[#3F4D47] mb-1">
-            {subTab === 'mine'
-              ? '你還沒有提交過購買審批單'
-              : subTab === 'judged'
-              ? '你還沒有審批過任何案件'
-              : '你還沒有圍觀任何審批單'}
-          </p>
-          <p className="text-xs text-[#828F89]">
-            {subTab === 'mine'
-              ? '點右下角綠色按鈕，把想買的東西丟上來讓大家審審看！'
-              : subTab === 'judged'
-              ? '回廣場當一回鐵面判官，幫陌生人守住錢包吧！'
-              : '在廣場卡片右上角點「圍觀」，就能追蹤這筆消費的最終結局！'}
-          </p>
+          <p className="text-xs text-[#61706A] font-bold">{t('profileEmpty')}</p>
         </div>
       ) : (
         <div className="space-y-3">
@@ -289,51 +258,36 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
       )}
 
-      {/* Subtle watch hint */}
-      {subTab === 'watched' && watchedRequests.length > 0 && (
-        <p className="text-center text-[11px] text-[#8A9691] flex items-center justify-center gap-1">
-          <Eye className="w-3 h-3" /> 隨時回來看看你圍觀的案件最後有沒有剁手！
-        </p>
-      )}
-
-      {/* Earned-moment subtle creator support note (shown only after saving or judging >= 3 cases) */}
-      {(profile.totalSavedTwd > 0 || profile.totalVotesCast >= 3) && (() => {
-        const tipJar = getOptionalTipJar('profile_earned');
-        return (
-          <div className="rounded-2xl bg-[#FFF8D6] border-2 border-[#18181B]/25 px-3.5 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-            <div className="text-[11px] text-[#451A03] leading-relaxed">
-              <strong className="font-black text-[#18181B]">
-                🐸 謝啦大判官！本站永遠免費無廣告
-              </strong>
-              <span className="ml-1">
-                若覺得有趣，歡迎順手看看同作者「{CREATOR_STICKER.name}」原創 LINE 貼圖～
-              </span>
-            </div>
-            <div className="flex items-center gap-2 shrink-0 flex-wrap">
+      {(profile.totalSavedTwd > 0 || profile.totalVotesCast >= 3) && (
+        <div className="rounded-2xl bg-[#FFF8D6] border-2 border-[#18181B]/25 px-3.5 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div className="text-[11px] text-[#451A03] leading-relaxed">
+            <strong className="font-black text-[#18181B]">{t('profileEarnedTitle')}</strong>
+            <span className="ml-1">{t('profileEarnedDesc')}</span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            <a
+              href={getLineStickerStoreUrl('profile_earned')}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => trackMonetizeClick('profile_earned', 'line_sticker_bobo')}
+              className="px-3 py-1.5 rounded-full bg-[#00A878] text-white border border-[#18181B] text-[11px] font-black whitespace-nowrap"
+            >
+              {t('profileStickerBtn')}
+            </a>
+            {tipJar && (
               <a
-                href={getLineStickerStoreUrl('profile_earned')}
+                href={tipJar.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                onClick={() => trackMonetizeClick('profile_earned', 'line_sticker_bobo')}
-                className="px-3 py-1.5 rounded-full bg-[#00A878] text-white border border-[#18181B] text-[11px] font-black whitespace-nowrap"
+                onClick={() => trackMonetizeClick('profile_earned', 'tip_jar')}
+                className="px-3 py-1.5 rounded-full bg-white text-[#18181B] border border-[#18181B] text-[11px] font-black whitespace-nowrap"
               >
-                逛波波貼圖 →
+                🧋 {tipJar.label}
               </a>
-              {tipJar && (
-                <a
-                  href={tipJar.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={() => trackMonetizeClick('profile_earned', 'tip_jar')}
-                  className="px-3 py-1.5 rounded-full bg-white text-[#18181B] border border-[#18181B] text-[11px] font-black whitespace-nowrap"
-                >
-                  🧋 {tipJar.label}
-                </a>
-              )}
-            </div>
+            )}
           </div>
-        );
-      })()}
+        </div>
+      )}
     </div>
   );
 };

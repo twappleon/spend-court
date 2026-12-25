@@ -1,4 +1,4 @@
-const CACHE_NAME = 'spend-court-v14';
+const CACHE_NAME = 'spend-court-v15';
 const PRECACHE_URLS = [
   '/',
   '/manifest.webmanifest',

@@ -1,13 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import {
-  ArrowLeft,
-  Check,
-  Copy,
-  KeyRound,
-  LogOut,
-  Plus,
-  Users,
-} from 'lucide-react';
+import { ArrowLeft, Check, Copy, KeyRound, LogOut, Plus, Users } from 'lucide-react';
 import type {
   ApprovalGroup,
   ApprovalRequest,
@@ -15,12 +7,10 @@ import type {
   VoteDecision,
   VoteRecord,
 } from '../types';
-import {
-  subscribeGroupRequests,
-  subscribeGroupVotes,
-} from '../services/firestoreService';
+import { subscribeGroupRequests, subscribeGroupVotes } from '../services/firestoreService';
 import { RequestCard } from './RequestCard';
 import { RequestDetailModal } from './RequestDetailModal';
+import { useI18n } from '../i18n';
 
 interface GroupsViewProps {
   uid: string | null;
@@ -51,6 +41,7 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
   onConfirmResisted,
   onDeleteRequest,
 }) => {
+  const { t } = useI18n();
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [selectedDetailReqId, setSelectedDetailReqId] = useState<string | null>(null);
   const [groupRequests, setGroupRequests] = useState<ApprovalRequest[]>([]);
@@ -100,12 +91,9 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
       setNewName('');
       setNewDesc('');
       setShowCreateForm(false);
-      setFeedback({ type: 'ok', text: '私密審批群建立完成！把邀請碼傳給朋友吧。' });
+      setFeedback({ type: 'ok', text: `✅ ${t('groupsCreateBtn')}` });
     } catch (err) {
-      setFeedback({
-        type: 'err',
-        text: err instanceof Error ? err.message : '建立群組失敗，請稍後再試。',
-      });
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'Error' });
     } finally {
       setBusy(false);
     }
@@ -119,12 +107,9 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
     try {
       await onJoinGroup(joinCode.trim());
       setJoinCode('');
-      setFeedback({ type: 'ok', text: '成功加入私密審批群！' });
+      setFeedback({ type: 'ok', text: `✅ ${t('groupsJoinBtn')}` });
     } catch (err) {
-      setFeedback({
-        type: 'err',
-        text: err instanceof Error ? err.message : '加入群組失敗。',
-      });
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'Error' });
     } finally {
       setBusy(false);
     }
@@ -136,18 +121,14 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
         <div className="w-14 h-14 rounded-full bg-[#E6FAF3] border-2 border-[#18181B] text-[#00A878] mx-auto flex items-center justify-center mb-3">
           <Users className="w-7 h-7" />
         </div>
-        <h3 className="text-lg font-black text-[#18181B] mb-1.5">
-          私密親友審批群
-        </h3>
-        <p className="text-xs text-[#6E7C76] leading-relaxed mb-5">
-          跟另一半、室友或省錢搭子建立專屬邀請碼群組，彼此互相把關預算、勸退衝動消費。登入後即可建立或加入群組！
-        </p>
+        <h3 className="text-lg font-black text-[#18181B] mb-1.5">{t('groupsTitle')}</h3>
+        <p className="text-xs text-[#6E7C76] leading-relaxed mb-5">{t('groupsSignInPrompt')}</p>
         <button
           type="button"
           onClick={() => void onRequireSignIn()}
           className="px-6 py-2.5 rounded-full bg-[#00A878] border-2 border-[#18181B] shadow-[2px_2px_0_#18181B] text-white text-sm font-black hover:bg-[#008F66] cursor-pointer"
         >
-          Google 登入啟用群組
+          {t('profileSignInBtn')}
         </button>
       </div>
     );
@@ -155,97 +136,83 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
 
   if (activeGroup) {
     const votesByReq = new Map<string, VoteRecord[]>();
+    const myVotesByReq = new Map<string, VoteRecord>();
     for (const v of groupVotes) {
       const list = votesByReq.get(v.requestId) ?? [];
       list.push(v);
       votesByReq.set(v.requestId, list);
+      if (v.ownerId === uid) myVotesByReq.set(v.requestId, v);
     }
     const activeDetailReq = selectedDetailReqId
       ? groupRequests.find((r) => r.id === selectedDetailReqId) ?? null
       : null;
 
     return (
-      <div className="space-y-3">
-        {/* Group Header */}
-        <div className="rounded-2xl bg-white p-4 border-2 border-[#18181B] shadow-[3px_3px_0_#18181B]">
-          <div className="flex items-center justify-between gap-2 mb-2">
+      <div className="space-y-3.5">
+        <div className="rounded-3xl bg-white p-4 border-2 border-[#18181B] shadow-[4px_4px_0_#18181B] space-y-3">
+          <div className="flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => setSelectedGroupId(null)}
-              className="inline-flex items-center gap-1 text-xs font-black text-[#00A878] hover:underline cursor-pointer"
+              className="inline-flex items-center gap-1 text-xs font-black text-[#18181B] hover:text-[#00A878] cursor-pointer"
             >
-              <ArrowLeft className="w-4 h-4" /> 返回群組列表
+              <ArrowLeft className="w-4 h-4" /> {t('groupsTitle')}
             </button>
-            {activeGroup.ownerId !== uid && (
-              <button
-                type="button"
-                onClick={async () => {
-                  await onLeaveGroup(activeGroup.id);
-                  setSelectedGroupId(null);
-                }}
-                className="inline-flex items-center gap-1 text-xs text-[#9AA49F] hover:text-[#FF4D3D] cursor-pointer"
-              >
-                <LogOut className="w-3.5 h-3.5" /> 退出群組
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={async () => {
+                await onLeaveGroup(activeGroup.id);
+                setSelectedGroupId(null);
+              }}
+              className="inline-flex items-center gap-1 text-[11px] font-bold text-[#FF4D3D] cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" /> {t('signOut')}
+            </button>
           </div>
 
-          <h2 className="text-lg font-black text-[#18181B]">{activeGroup.name}</h2>
-          {activeGroup.description && (
-            <p className="text-xs text-[#6B7973] mt-0.5">{activeGroup.description}</p>
-          )}
-
-          <div className="mt-3 flex items-center justify-between flex-wrap gap-2">
+          <div className="flex items-start justify-between gap-2 flex-wrap">
+            <div className="min-w-0">
+              <h3 className="text-lg font-black text-[#18181B] truncate">{activeGroup.name}</h3>
+              {activeGroup.description && (
+                <p className="text-xs text-[#71717A] mt-0.5">{activeGroup.description}</p>
+              )}
+            </div>
             <button
               type="button"
               onClick={() => void handleCopyCode(activeGroup.inviteCode)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#EFF6FF] border border-[#18181B] text-[#00A878] text-xs font-bold cursor-pointer hover:bg-[#DBEAFE]"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FFF8D6] border-2 border-[#18181B] text-xs font-black text-[#18181B] cursor-pointer shrink-0"
             >
-              <KeyRound className="w-3.5 h-3.5" />
-              邀請碼：{activeGroup.inviteCode}
               {copiedCode === activeGroup.inviteCode ? (
-                <Check className="w-3.5 h-3.5" />
+                <Check className="w-3.5 h-3.5 text-[#00A878]" />
               ) : (
                 <Copy className="w-3.5 h-3.5" />
               )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onOpenCreateForGroup(activeGroup.id)}
-              className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-[#00A878] border-2 border-[#18181B] text-white text-xs font-black hover:bg-[#008F66] cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" /> 在此群組發單
+              <span>{activeGroup.inviteCode}</span>
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => onOpenCreateForGroup(activeGroup.id)}
+            className="w-full py-2.5 rounded-2xl bg-[#00A878] border-2 border-[#18181B] shadow-[2px_2px_0_#18181B] text-white text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" /> {t('submitRequestBtn')}
+          </button>
         </div>
 
-        {/* Group Requests */}
         {groupRequests.length === 0 ? (
-          <div className="rounded-2xl bg-white p-8 text-center border-2 border-[#18181B]">
-            <p className="text-sm font-black text-[#3D4B45] mb-1">群組內還沒有審批單</p>
-            <p className="text-xs text-[#808D87] mb-4">
-              把邀請碼「{activeGroup.inviteCode}」傳給朋友，發第一筆購買申請讓大家公審！
-            </p>
-            <button
-              type="button"
-              onClick={() => onOpenCreateForGroup(activeGroup.id)}
-              className="px-5 py-2 rounded-full bg-[#00A878] border-2 border-[#18181B] text-white text-xs font-black cursor-pointer"
-            >
-              發起第一張審批單
-            </button>
+          <div className="rounded-2xl bg-white p-8 text-center border-2 border-[#18181B] text-xs font-bold text-[#71717A]">
+            {t('emptyFeedDesc')}
           </div>
         ) : (
-          groupRequests.map((req) => {
-            const reqVotes = votesByReq.get(req.id) ?? [];
-            const myVote = reqVotes.find((v) => v.ownerId === uid);
-            return (
+          <div className="space-y-3">
+            {groupRequests.map((req) => (
               <RequestCard
                 key={req.id}
                 request={req}
                 displayCurrency={displayCurrency}
-                votes={reqVotes}
-                userVote={myVote}
+                votes={votesByReq.get(req.id) ?? []}
+                userVote={myVotesByReq.get(req.id)}
                 isWatching={false}
                 isOwner={req.ownerId === uid}
                 isPrivateGroup
@@ -255,8 +222,8 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
                 onConfirmResisted={onConfirmResisted}
                 onDelete={onDeleteRequest}
               />
-            );
-          })
+            ))}
+          </div>
         )}
 
         {activeDetailReq && (
@@ -264,7 +231,7 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
             request={activeDetailReq}
             displayCurrency={displayCurrency}
             votes={votesByReq.get(activeDetailReq.id) ?? []}
-            userVote={(votesByReq.get(activeDetailReq.id) ?? []).find((v) => v.ownerId === uid)}
+            userVote={myVotesByReq.get(activeDetailReq.id)}
             isWatching={false}
             isOwner={activeDetailReq.ownerId === uid}
             isPrivateGroup
@@ -281,148 +248,94 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
 
   return (
     <div className="space-y-3.5">
-      {feedback && (
-        <div
-          className={`rounded-xl px-3.5 py-2.5 text-xs font-semibold ${
-            feedback.type === 'ok'
-              ? 'bg-[#E6FAF3] text-[#00A878] border border-[#CDE2D8]'
-              : 'bg-[#FFF0EE] text-[#D92D20] border border-[#FFB8B0]'
-          }`}
-        >
-          {feedback.text}
-        </div>
-      )}
-
-      {/* Join by Invite Code */}
-      <form
-        onSubmit={handleJoin}
-        className="rounded-2xl bg-white p-4 border-2 border-[#18181B] shadow-[3px_3px_0_#18181B]"
-      >
-        <div className="text-xs font-black text-[#00A878] mb-2 flex items-center gap-1.5">
-          <KeyRound className="w-3.5 h-3.5" /> 輸入親友邀請碼加入審批群
-        </div>
-        <div className="flex items-center gap-2 min-w-0">
-          <input
-            type="text"
-            maxLength={8}
-            value={joinCode}
-            onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-            placeholder="輸入 8 碼邀請碼（如 SAVE8821）"
-            className="flex-1 min-w-0 w-full rounded-xl bg-[#FFF9EB] border-2 border-[#18181B] px-3 py-2 text-sm font-mono uppercase tracking-wider text-[#18181B] focus:outline-none focus:border-[#00A878]"
-          />
-          <button
-            type="submit"
-            disabled={busy || joinCode.trim().length < 8}
-            className="px-4 py-2 rounded-xl bg-[#00A878] border-2 border-[#18181B] text-white text-xs font-black hover:bg-[#008F66] disabled:opacity-50 shrink-0 whitespace-nowrap cursor-pointer"
-          >
-            加入
-          </button>
-        </div>
-      </form>
-
-      {/* Create Group Toggle / Form */}
-      <div className="rounded-2xl bg-white p-4 border border-[#E7DEC8] shadow-xs">
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="text-sm font-extrabold text-[#18181B]">我的私密審批群</h3>
-            <p className="text-[11px] text-[#7D8A84]">
-              只有拿到邀請碼的成員才看得到群內消費單
-            </p>
+      <div className="rounded-3xl bg-white p-4 border-2 border-[#18181B] shadow-[4px_4px_0_#18181B] space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <h2 className="text-base font-black text-[#18181B] truncate">{t('groupsTitle')}</h2>
+            <p className="text-[11px] font-medium text-[#71717A]">{t('groupsSubtitle')}</p>
           </div>
           <button
             type="button"
             onClick={() => setShowCreateForm((v) => !v)}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#E6FAF3] text-[#00A878] hover:bg-[#CCF3E6] text-xs font-bold cursor-pointer"
+            className="px-3 py-1.5 rounded-full bg-[#FFD43B] border-2 border-[#18181B] text-xs font-black text-[#18181B] inline-flex items-center gap-1 shrink-0 cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5" /> 建立新群組
+            <Plus className="w-3.5 h-3.5" /> {t('groupsCreateBtn')}
           </button>
         </div>
 
+        {feedback && (
+          <div
+            className={`rounded-xl px-3 py-2 text-xs font-bold border-2 border-[#18181B] ${
+              feedback.type === 'ok' ? 'bg-[#E6FAF3] text-[#006B4C]' : 'bg-[#FFF0EE] text-[#C81E1E]'
+            }`}
+          >
+            {feedback.text}
+          </div>
+        )}
+
         {showCreateForm && (
-          <form onSubmit={handleCreate} className="mt-3 pt-3 border-t border-[#F0F1EC] space-y-2.5">
+          <form onSubmit={handleCreate} className="rounded-2xl bg-[#FFFBF2] border-2 border-[#18181B] p-3 space-y-2">
             <input
               type="text"
               maxLength={40}
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
-              placeholder="群組名稱（例：月光族互助會 / 情侶財務審計部）"
-              className="w-full rounded-xl bg-[#FFF9EB] border border-[#E1E4DD] px-3 py-2 text-xs text-[#18181B] focus:outline-none focus:border-[#00A878]"
+              placeholder={t('groupsNamePlaceholder')}
+              className="w-full min-w-0 rounded-xl bg-white border-2 border-[#18181B] px-3 py-2 text-xs font-bold"
             />
-            <input
-              type="text"
-              maxLength={160}
-              value={newDesc}
-              onChange={(e) => setNewDesc(e.target.value)}
-              placeholder="群規簡介（選填，例：超過 NT$500 必須過半數同意）"
-              className="w-full rounded-xl bg-[#FFF9EB] border border-[#E1E4DD] px-3 py-2 text-xs text-[#18181B] focus:outline-none focus:border-[#00A878]"
-            />
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setShowCreateForm(false)}
-                className="px-3 py-1.5 rounded-lg text-xs text-[#7D8A84] cursor-pointer"
-              >
-                取消
-              </button>
-              <button
-                type="submit"
-                disabled={busy || !newName.trim()}
-                className="px-4 py-1.5 rounded-full bg-[#00A878] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
-              >
-                {busy ? '建立中…' : '建立並產生邀請碼'}
-              </button>
-            </div>
+            <button
+              type="submit"
+              disabled={busy || !newName.trim()}
+              className="w-full py-2 rounded-xl bg-[#00A878] text-white border-2 border-[#18181B] text-xs font-black cursor-pointer disabled:opacity-50"
+            >
+              {t('groupsCreateBtn')}
+            </button>
           </form>
         )}
+
+        <form onSubmit={handleJoin} className="flex items-center gap-2 min-w-0">
+          <div className="relative flex-1 min-w-0">
+            <KeyRound className="w-3.5 h-3.5 text-[#71717A] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              maxLength={8}
+              value={joinCode}
+              onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+              placeholder={t('groupsCodePlaceholder')}
+              className="w-full min-w-0 rounded-xl bg-[#FFFBF2] border-2 border-[#18181B] pl-8 pr-3 py-2 text-xs font-black uppercase tracking-widest"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={busy || joinCode.trim().length < 6}
+            className="px-3.5 py-2 rounded-xl bg-[#18181B] text-[#FFD43B] border-2 border-[#18181B] text-xs font-black shrink-0 whitespace-nowrap cursor-pointer disabled:opacity-50"
+          >
+            {t('groupsJoinBtn')}
+          </button>
+        </form>
       </div>
 
-      {/* Group List */}
       {groups.length === 0 ? (
-        <div className="rounded-2xl bg-white p-7 text-center border border-[#E7DEC8]">
-          <p className="text-sm font-bold text-[#46544E] mb-1">還沒加入任何私密審批群</p>
-          <p className="text-xs text-[#85928C]">
-            點上方「建立新群組」產生專屬邀請碼，或貼上朋友給你的 8 碼邀請碼！
-          </p>
+        <div className="rounded-2xl bg-white p-8 text-center border-2 border-[#18181B] text-xs font-bold text-[#71717A]">
+          {t('groupsEmpty')}
         </div>
       ) : (
         <div className="space-y-2.5">
           {groups.map((g) => (
-            <div
+            <button
               key={g.id}
+              type="button"
               onClick={() => setSelectedGroupId(g.id)}
-              className="rounded-2xl bg-white p-4 border border-[#E7DEC8] hover:border-[#00A878]/45 transition-all cursor-pointer shadow-xs"
+              className="w-full text-left rounded-2xl bg-white hover:bg-[#FFF8D6] border-2 border-[#18181B] shadow-[3px_3px_0_#18181B] p-4 flex items-center justify-between gap-2 cursor-pointer"
             >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <h4 className="text-[15px] font-bold text-[#18181B]">{g.name}</h4>
-                  {g.description && (
-                    <p className="text-xs text-[#73807A] mt-0.5">{g.description}</p>
-                  )}
+              <div className="min-w-0">
+                <div className="text-sm font-black text-[#18181B] truncate">{g.name}</div>
+                <div className="text-[11px] font-bold text-[#71717A] mt-0.5">
+                  🔑 {g.inviteCode} · {g.memberIds.length}
                 </div>
-                <span className="px-2.5 py-1 rounded-full bg-[#E6FAF3] text-[#00A878] text-[11px] font-bold shrink-0">
-                  {g.memberIds.length} 位判官
-                </span>
               </div>
-
-              <div className="mt-3 flex items-center justify-between text-xs">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void handleCopyCode(g.inviteCode);
-                  }}
-                  className="inline-flex items-center gap-1 text-[#5E6D67] hover:text-[#00A878] font-mono font-semibold cursor-pointer"
-                >
-                  邀請碼 {g.inviteCode}
-                  {copiedCode === g.inviteCode ? (
-                    <Check className="w-3.5 h-3.5 text-[#00A878]" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5" />
-                  )}
-                </button>
-                <span className="text-[#00A878] font-bold">進入法庭 →</span>
-              </div>
-            </div>
+              <span className="text-xs font-black text-[#00A878] shrink-0">{t('openArrow')}</span>
+            </button>
           ))}
         </div>
       )}

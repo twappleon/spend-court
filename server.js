@@ -563,11 +563,13 @@ function buildRuntimeMonetizeConfig() {
     momoPrefix: process.env.AFFILIATE_MOMO_PREFIX,
     pchomePrefix: process.env.AFFILIATE_PCHOME_PREFIX,
     biggoPrefix: process.env.AFFILIATE_BIGGO_PREFIX,
+    amazonPrefix: process.env.AFFILIATE_AMAZON_PREFIX,
     tipJarUrl: process.env.MONETIZE_TIP_URL,
     tipJarLabel: process.env.MONETIZE_TIP_LABEL,
     investGuideUrl: process.env.MONETIZE_INVEST_URL,
     investGuideLabel: process.env.MONETIZE_INVEST_LABEL,
     lineStickerStoreUrl: process.env.MONETIZE_LINE_STICKER_URL,
+    chromeWebStoreUrl: process.env.CHROME_WEBSTORE_URL,
   };
   for (const [k, v] of Object.entries(map)) {
     const clean = (v || '').trim();

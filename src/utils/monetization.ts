@@ -1,31 +1,25 @@
-// Centralized organic monetization & conversion hub for Spend Court (消費法庭)
-// Principles:
-// 1. Zero ads, zero popups, zero hard-sell.
-// 2. Never recommend buying on REJECTED cases — only offer price comparison when jury APPROVES.
-// 3. Every URL, UTM tag, affiliate prefix, and GA4 event is managed in this single file
-//    and can be overridden at runtime via Cloud Run env vars (window.__SPEND_COURT_MONETIZE__)
-//    without rebuilding or redeploying code.
+// Centralized organic monetization & conversion hub for Spend Court
+// Supports all 22 languages + runtime Cloud Run env overrides (window.__SPEND_COURT_MONETIZE__)
 
 import { trackEvent } from '../services/analyticsService';
+import { getActiveLang, getDict, type LangCode } from '../i18n';
 
-export type MerchantId = 'shopee' | 'momo' | 'pchome' | 'biggo' | 'google';
+export type MerchantId = 'shopee' | 'momo' | 'pchome' | 'biggo' | 'google' | 'amazon';
 
 export interface RuntimeMonetizationOverrides {
-  /** Generic affiliate redirect prefix applied if a merchant-specific prefix is empty */
   defaultAffiliatePrefix?: string;
-  /** Per-merchant affiliate deep-link prefixes (e.g. Shopee Affiliate / 通路王 / 聯盟網 / ShopBack) */
   shopeePrefix?: string;
   momoPrefix?: string;
   pchomePrefix?: string;
   biggoPrefix?: string;
-  /** Optional creator tip-jar URL (e.g. Portaly / Buy Me a Coffee / 綠界贊助) */
+  amazonPrefix?: string;
   tipJarUrl?: string;
   tipJarLabel?: string;
-  /** Optional beginner savings / ETF guide or brokerage referral URL */
   investGuideUrl?: string;
   investGuideLabel?: string;
-  /** Optional override for creator LINE sticker URL */
   lineStickerStoreUrl?: string;
+  /** Published Chrome Web Store listing URL (switches UI automatically to 1-click Store install!) */
+  chromeWebStoreUrl?: string;
 }
 
 declare global {
@@ -35,20 +29,18 @@ declare global {
 }
 
 const DEFAULT_OVERRIDES: RuntimeMonetizationOverrides = {
-  // Leave prefixes empty for clean direct comparison links.
-  // To activate affiliate tracking without code changes, set Cloud Run env vars:
-  // AFFILIATE_DEFAULT_PREFIX / AFFILIATE_SHOPEE_PREFIX / AFFILIATE_MOMO_PREFIX /
-  // AFFILIATE_PCHOME_PREFIX / AFFILIATE_BIGGO_PREFIX / MONETIZE_TIP_URL / MONETIZE_INVEST_URL
   defaultAffiliatePrefix: '',
   shopeePrefix: '',
   momoPrefix: '',
   pchomePrefix: '',
   biggoPrefix: '',
+  amazonPrefix: '',
   tipJarUrl: '',
-  tipJarLabel: '請作者喝杯珍奶',
+  tipJarLabel: '',
   investGuideUrl: '',
-  investGuideLabel: '新手存股／高利活存整理',
+  investGuideLabel: '',
   lineStickerStoreUrl: 'https://store.line.me/stickershop/product/37923366/zh-Hant',
+  chromeWebStoreUrl: '',
 };
 
 function getRuntimeOverrides(): RuntimeMonetizationOverrides {
@@ -80,15 +72,14 @@ function appendUtm(
   }
 }
 
-// ---------------------------------------------------------------------------
-// Mechanism 1: Original Creator IP ("波波下班逃走中" LINE Stickers)
-// Earned-moment organic discovery — zero clutter, high warmth & conversion
-// ---------------------------------------------------------------------------
+export function getChromeWebStoreUrl(): string {
+  return (getRuntimeOverrides().chromeWebStoreUrl || '').trim();
+}
 
 export const CREATOR_STICKER = {
   id: 'bobo_offwork',
   name: '波波下班逃走中',
-  tagline: '準時下班、通勤、躺平 16 款原創 LINE 貼圖',
+  tagline: '16 LINE stickers',
   previewBaseUrl: 'https://twappleon.github.io/line-sticker-catalog/bobo-offwork/',
 } as const;
 
@@ -108,11 +99,9 @@ export function getLineStickerPreviewUrl(placement: string): string {
   );
 }
 
-// Backwards-compatible exports
 export const LINE_STICKER_STORE_URL = getLineStickerStoreUrl('default');
 export const LINE_STICKER_PREVIEW_URL = getLineStickerPreviewUrl('default');
 
-// Sister free community site (RegretRadar 避雷島)
 export function getSisterSiteUrl(placement: string, query?: string): string {
   const base = 'https://regretradar.org/';
   const url = appendUtm(base, placement, 'sister_ecosystem', 'regretradar');
@@ -127,12 +116,6 @@ export function getSisterSiteUrl(placement: string, query?: string): string {
 }
 
 export const SISTER_SITE_REGRETRADAR_URL = getSisterSiteUrl('footer');
-
-// ---------------------------------------------------------------------------
-// Mechanism 2: Verdict-Gated Smart Price Compare (Approved Cases ONLY!)
-// Shows comparison links ONLY when the jury approves buying, never on rejects.
-// Supports per-merchant affiliate redirect prefixes via Cloud Run env vars.
-// ---------------------------------------------------------------------------
 
 export interface PriceCompareLink {
   id: MerchantId;
@@ -152,14 +135,16 @@ function resolveMerchantPrefix(merchant: MerchantId): string {
       ? cfg.pchomePrefix
       : merchant === 'biggo'
       ? cfg.biggoPrefix
+      : merchant === 'amazon'
+      ? cfg.amazonPrefix
       : '';
   return (specific || cfg.defaultAffiliatePrefix || '').trim();
 }
 
-function wrapMerchantUrl(merchant: MerchantId, targetUrl: string): {
-  url: string;
-  isAffiliate: boolean;
-} {
+function wrapMerchantUrl(
+  merchant: MerchantId,
+  targetUrl: string
+): { url: string; isAffiliate: boolean } {
   const prefix = resolveMerchantPrefix(merchant);
   if (!prefix) {
     return { url: targetUrl, isAffiliate: false };
@@ -177,7 +162,8 @@ export function hasActiveAffiliatePrefix(): boolean {
       (cfg.shopeePrefix || '').trim() ||
       (cfg.momoPrefix || '').trim() ||
       (cfg.pchomePrefix || '').trim() ||
-      (cfg.biggoPrefix || '').trim()
+      (cfg.biggoPrefix || '').trim() ||
+      (cfg.amazonPrefix || '').trim()
   );
 }
 
@@ -191,37 +177,29 @@ export function cleanProductSearchQuery(itemTitle: string): string {
     .slice(0, 40);
 }
 
-export function buildPriceCompareLinks(itemTitle: string): PriceCompareLink[] {
+export function buildPriceCompareLinks(
+  itemTitle: string,
+  lang: LangCode = getActiveLang()
+): PriceCompareLink[] {
   const cleanQuery = cleanProductSearchQuery(itemTitle) || itemTitle.trim().slice(0, 40);
   const q = encodeURIComponent(cleanQuery);
+  const labels = getDict(lang).merchants;
 
-  const candidates: Array<{ id: MerchantId; label: string; rawUrl: string }> = [
-    {
-      id: 'shopee',
-      label: '蝦皮查低價',
-      rawUrl: `https://shopee.tw/search?keyword=${q}`,
-    },
-    {
-      id: 'momo',
-      label: 'momo 比價',
-      rawUrl: `https://www.momoshop.com.tw/search/searchShop.jsp?keyword=${q}`,
-    },
-    {
-      id: 'pchome',
-      label: 'PChome 24h',
-      rawUrl: `https://24h.pchome.com.tw/search/?q=${q}`,
-    },
-    {
-      id: 'biggo',
-      label: 'BigGo 歷史低價',
-      rawUrl: `https://biggo.com.tw/s/${q}/`,
-    },
-    {
-      id: 'google',
-      label: 'Google 購物',
-      rawUrl: `https://www.google.com/search?tbm=shop&q=${q}`,
-    },
+  const twMerchants: Array<{ id: MerchantId; label: string; rawUrl: string }> = [
+    { id: 'shopee', label: labels.shopee, rawUrl: `https://shopee.tw/search?keyword=${q}` },
+    { id: 'momo', label: labels.momo, rawUrl: `https://www.momoshop.com.tw/search/searchShop.jsp?keyword=${q}` },
+    { id: 'pchome', label: labels.pchome, rawUrl: `https://24h.pchome.com.tw/search/?q=${q}` },
+    { id: 'biggo', label: labels.biggo, rawUrl: `https://biggo.com.tw/s/${q}/` },
+    { id: 'google', label: labels.google, rawUrl: `https://www.google.com/search?tbm=shop&q=${q}` },
   ];
+
+  const globalMerchants: Array<{ id: MerchantId; label: string; rawUrl: string }> = [
+    { id: 'amazon', label: labels.amazon, rawUrl: `https://www.amazon.com/s?k=${q}` },
+    { id: 'google', label: labels.google, rawUrl: `https://www.google.com/search?tbm=shop&q=${q}` },
+    { id: 'shopee', label: labels.shopee, rawUrl: `https://shopee.com/search?keyword=${q}` },
+  ];
+
+  const candidates = lang === 'zh-TW' ? twMerchants : globalMerchants;
 
   return candidates.map((item) => {
     const wrapped = wrapMerchantUrl(item.id, item.rawUrl);
@@ -233,12 +211,6 @@ export function buildPriceCompareLinks(itemTitle: string): PriceCompareLink[] {
     };
   });
 }
-
-// ---------------------------------------------------------------------------
-// Mechanism 3: Saved-Money Compound Projection & Optional Tip / Finance Hub
-// Turns resisted impulse money into positive wealth momentum (5/10/20 yrs)
-// with zero-pressure optional tip-jar & educational/referral slots.
-// ---------------------------------------------------------------------------
 
 export interface CompoundProjection {
   years: number;
@@ -277,7 +249,7 @@ export function getOptionalTipJar(placement: string): { url: string; label: stri
   if (!raw) return null;
   return {
     url: appendUtm(raw, placement, 'organic_tip', 'tip_jar'),
-    label: (cfg.tipJarLabel || '請作者喝杯珍奶').trim(),
+    label: (cfg.tipJarLabel || 'Support').trim(),
   };
 }
 
@@ -287,13 +259,9 @@ export function getOptionalInvestGuide(placement: string): { url: string; label:
   if (!raw) return null;
   return {
     url: appendUtm(raw, placement, 'saved_money_hub', 'invest_guide'),
-    label: (cfg.investGuideLabel || '新手存股／高利活存整理').trim(),
+    label: (cfg.investGuideLabel || 'ETF Guide').trim(),
   };
 }
-
-// ---------------------------------------------------------------------------
-// Unified GA4 / Firebase Analytics Conversion Tracking Helpers
-// ---------------------------------------------------------------------------
 
 export function trackMonetizeClick(
   placement: string,

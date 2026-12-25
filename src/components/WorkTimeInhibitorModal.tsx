@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Clock,
   Download,
+  ExternalLink,
   Gavel,
   PauseCircle,
   Puzzle,
@@ -12,7 +13,13 @@ import {
   X,
 } from 'lucide-react';
 import type { CurrencyCode } from '../types';
-import { CURRENCY_LIST, buildPriceComparison, formatMoney, toTwd } from '../utils/judgeEngine';
+import {
+  buildPriceComparison,
+  formatMoney,
+  fromTwd,
+  getCurrencyList,
+  toTwd,
+} from '../utils/judgeEngine';
 import {
   computeWorkCost,
   formatWorkDuration,
@@ -24,14 +31,15 @@ import {
 import { playGavelStamp, playTempleChime } from '../utils/soundEffects';
 import { trackEvent } from '../services/analyticsService';
 import {
-  CREATOR_STICKER,
   computeCompoundProjection,
+  getChromeWebStoreUrl,
   getLineStickerPreviewUrl,
   getLineStickerStoreUrl,
   getOptionalInvestGuide,
   getOptionalTipJar,
   trackMonetizeClick,
 } from '../utils/monetization';
+import { useI18n } from '../i18n';
 
 interface WorkTimeInhibitorModalProps {
   wage: WageProfile;
@@ -54,19 +62,6 @@ interface WorkTimeInhibitorModalProps {
 
 type ModalTab = 'calc' | 'fridge' | 'saved' | 'extension';
 
-function formatCountdown(unlockAt: number, now: number): { ready: boolean; label: string } {
-  const diff = unlockAt - now;
-  if (diff <= 0) return { ready: true, label: '⏰ 冷靜期已到！現在還想買嗎？' };
-  const hours = Math.floor(diff / 3600000);
-  const mins = Math.floor((diff % 3600000) / 60000);
-  if (hours >= 24) {
-    const days = Math.floor(hours / 24);
-    const remH = hours % 24;
-    return { ready: false, label: `冷凍倒數 ${days} 天 ${remH} 小時` };
-  }
-  return { ready: false, label: `冷凍倒數 ${hours} 小時 ${mins} 分` };
-}
-
 export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
   wage,
   frozenItems,
@@ -80,10 +75,10 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
   onSendToCourt,
   onClose,
 }) => {
+  const { lang, t } = useI18n();
   const [tab, setTab] = useState<ModalTab>('calc');
   const [nowTick, setNowTick] = useState(() => Date.now());
 
-  // Salary editor state
   const [wageMode, setWageMode] = useState<WageMode>(wage.mode);
   const [wageAmount, setWageAmount] = useState(String(wage.amount));
   const [wageCurrency, setWageCurrency] = useState<CurrencyCode>(wage.currency);
@@ -91,14 +86,16 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
   const [daysPerMonth, setDaysPerMonth] = useState(String(wage.daysPerMonth));
   const [editingWage, setEditingWage] = useState(!wage.configured);
 
-  // Item calculator state
   const [itemTitle, setItemTitle] = useState('');
-  const [itemPrice, setItemPrice] = useState('3990');
+  const [itemPrice, setItemPrice] = useState(defaultCurrency === 'USD' ? '120' : defaultCurrency === 'JPY' ? '18000' : '3990');
   const [itemCurrency, setItemCurrency] = useState<CurrencyCode>(defaultCurrency);
   const [waitHours, setWaitHours] = useState(72);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [compoundYears, setCompoundYears] = useState<5 | 10 | 20>(10);
   const [compoundRate, setCompoundRate] = useState<0.03 | 0.07>(0.07);
+
+  const currencyList = useMemo(() => getCurrencyList(lang), [lang]);
+  const storeUrl = getChromeWebStoreUrl();
 
   useEffect(() => {
     const id = window.setInterval(() => setNowTick(Date.now()), 30000);
@@ -124,78 +121,60 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
   const priceTwd = validPrice ? toTwd(numericPrice, itemCurrency) : 0;
 
   const cost = useMemo(
-    () => (validPrice ? computeWorkCost(priceTwd, activeWage) : null),
-    [validPrice, priceTwd, activeWage]
-  );
-
-  const readyFridgeCount = useMemo(
-    () => frozenItems.filter((item) => item.unlockAt <= nowTick).length,
-    [frozenItems, nowTick]
+    () => (validPrice ? computeWorkCost(priceTwd, activeWage, lang) : null),
+    [validPrice, priceTwd, activeWage, lang]
   );
 
   const savedTotals = useMemo(() => {
-    let twd = 0;
-    let mins = 0;
-    for (const s of savedItems) {
-      twd += s.priceTwd;
-      mins += s.workMinutes;
-    }
+    const twd = savedItems.reduce((acc, s) => acc + s.priceTwd, 0);
+    const mins = savedItems.reduce((acc, s) => acc + s.workMinutes, 0);
     return {
       twd: Math.round(twd),
-      duration: formatWorkDuration(mins, activeWage.hoursPerDay),
+      mins,
+      duration: formatWorkDuration(Math.max(1, mins), activeWage.hoursPerDay, lang),
       hasAny: savedItems.length > 0,
     };
-  }, [savedItems, activeWage.hoursPerDay]);
+  }, [savedItems, activeWage.hoursPerDay, lang]);
+
+  const readyFridgeCount = frozenItems.filter((f) => f.unlockAt <= nowTick).length;
 
   const flashMsg = (msg: string) => {
     setActionMsg(msg);
-    window.setTimeout(() => setActionMsg((curr) => (curr === msg ? null : curr)), 2600);
+    window.setTimeout(() => setActionMsg(null), 2600);
   };
 
   const handleSaveWage = () => {
     onUpdateWage(activeWage);
     setEditingWage(false);
+    playGavelStamp(false);
     trackEvent('worktime_save_wage', { mode: activeWage.mode, currency: activeWage.currency });
-    flashMsg('✅ 個人薪資已存於本機，全站案件將自動換算成你的生命工時！');
+    flashMsg(`✅ ${t('save')}`);
   };
 
   const handleModePreset = (nextMode: WageMode) => {
     setWageMode(nextMode);
-    if (nextMode === 'hourly') setWageAmount('240');
-    else if (nextMode === 'daily') setWageAmount('1900');
-    else setWageAmount('42000');
-  };
-
-  const handleSkipNow = () => {
-    if (!validPrice || !cost) return;
-    if (!wage.configured) onUpdateWage(activeWage);
-    const title = itemTitle.trim() || `忍住沒買的 ${formatMoney(numericPrice, itemCurrency)} 商品`;
-    onSkipAndSave({
-      id: `save_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      title,
-      price: numericPrice,
-      currency: itemCurrency,
-      priceTwd,
-      workMinutes: cost.totalMinutes,
-      savedAt: Date.now(),
-    });
-    playTempleChime(false);
-    trackEvent('worktime_skip_and_save', {
-      price_twd: Math.round(priceTwd),
-      work_minutes: cost.totalMinutes,
-    });
-    setItemTitle('');
-    flashMsg(`🛡️ 太強了！直接救回 ${cost.fullLabel} 生命＋${formatMoney(numericPrice, itemCurrency)}！`);
+    if (wageCurrency === 'TWD') {
+      if (nextMode === 'hourly') setWageAmount('240');
+      else if (nextMode === 'daily') setWageAmount('1900');
+      else setWageAmount('42000');
+    } else if (wageCurrency === 'USD') {
+      if (nextMode === 'hourly') setWageAmount('25');
+      else if (nextMode === 'daily') setWageAmount('200');
+      else setWageAmount('4200');
+    } else if (wageCurrency === 'JPY') {
+      if (nextMode === 'hourly') setWageAmount('1600');
+      else if (nextMode === 'daily') setWageAmount('13000');
+      else setWageAmount('280000');
+    }
   };
 
   const handleFreezeNow = () => {
     if (!validPrice || !cost) return;
-    if (!wage.configured) onUpdateWage(activeWage);
+    const cleanTitle = itemTitle.trim() || `${formatMoney(numericPrice, itemCurrency, lang)}`;
     const now = Date.now();
-    const title = itemTitle.trim() || `猶豫中的 ${formatMoney(numericPrice, itemCurrency)} 商品`;
     onAddFrozen({
       id: `frz_${now}_${Math.random().toString(36).slice(2, 6)}`,
-      title,
+      title: cleanTitle,
       price: numericPrice,
       currency: itemCurrency,
       priceTwd,
@@ -204,31 +183,61 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
       unlockAt: now + waitHours * 3600 * 1000,
       waitHours,
     });
-    playGavelStamp();
-    trackEvent('worktime_freeze_item', {
-      wait_hours: waitHours,
-      price_twd: Math.round(priceTwd),
+    playGavelStamp(false);
+    trackEvent('worktime_freeze_item', { wait_hours: waitHours, price_twd: Math.round(priceTwd) });
+    flashMsg(`🧊 ${cleanTitle}`);
+    setTab('fridge');
+  };
+
+  const handleSkipNow = () => {
+    if (!validPrice || !cost) return;
+    const cleanTitle = itemTitle.trim() || `${formatMoney(numericPrice, itemCurrency, lang)}`;
+    onSkipAndSave({
+      id: `save_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      title: cleanTitle,
+      price: numericPrice,
+      currency: itemCurrency,
+      priceTwd,
+      workMinutes: cost.totalMinutes,
+      savedAt: Date.now(),
     });
-    setItemTitle('');
-    flashMsg(`🧊 已送進冷凍庫 ${waitHours} 小時！時間到再看你還想不想買。`);
+    playTempleChime(false);
+    trackEvent('worktime_skip_save', { price_twd: Math.round(priceTwd), work_minutes: cost.totalMinutes });
+    flashMsg(`🎉 +${cost.compactLabel}`);
+    setTab('saved');
   };
 
   const handleEscalateToCourt = () => {
     if (!validPrice || !cost) return;
-    if (!wage.configured) onUpdateWage(activeWage);
+    const cleanTitle = itemTitle.trim() || 'Impulse Item';
     onClose();
     onSendToCourt({
-      title: itemTitle.trim(),
+      title: cleanTitle,
       price: numericPrice,
       currency: itemCurrency,
-      reason: `換算成我的真實薪水要賣命上班 ${cost.fullLabel}（佔本月工時 ${cost.pctOfMonth}%），好猶豫拜託判官把我打醒或推坑！`,
+      reason: `${t('workHoursLabel', { time: cost.fullLabel })} (${cost.pctOfMonth}%). ${cost.roast}`,
     });
   };
+
+  const formatCountdown = (unlockAt: number): { ready: boolean; label: string } => {
+    const diff = unlockAt - nowTick;
+    if (diff <= 0) return { ready: true, label: t('wtFridgeReady') };
+    const hours = Math.floor(diff / 3600000);
+    const days = Math.floor(hours / 24);
+    const remH = hours % 24;
+    return { ready: false, label: t('wtFridgeCountdown', { d: days, h: remH }) };
+  };
+
+  const hourlyDisplay = formatMoney(
+    fromTwd(computeWorkCost(1000, activeWage, lang).hourlyTwd, activeWage.currency),
+    activeWage.currency,
+    lang
+  );
 
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 bg-[#18181B]/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 bg-[#18181B]/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -241,18 +250,14 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
               <PauseCircle className="w-4.5 h-4.5" />
             </span>
             <div className="min-w-0">
-              <h2 className="text-sm sm:text-base font-black tracking-tight truncate">
-                衝動購物抑制器 · 生命工時機
-              </h2>
-              <p className="text-[10px] font-bold text-[#E6FAF3] truncate">
-                把價格換算成你的上班工時，下單前先暫停三秒
-              </p>
+              <h2 className="text-sm sm:text-base font-black tracking-tight truncate">{t('wtTitle')}</h2>
+              <p className="text-[10px] font-bold text-[#E6FAF3] truncate">{t('wtSubtitle')}</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="關閉衝動購物抑制器"
+            aria-label={t('close')}
             className="w-8 h-8 rounded-full bg-white border-2 border-[#18181B] text-[#18181B] flex items-center justify-center shrink-0 cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -262,43 +267,44 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
         {/* 4-Tab Switcher */}
         <div className="grid grid-cols-4 gap-1.5 p-3 pb-2 shrink-0 bg-[#FFFBF2] border-b border-[#EFE6D2]">
           {[
-            { id: 'calc' as const, label: '工時換算', icon: Clock, badge: 0 },
+            { id: 'calc' as const, label: t('wtTabCalc'), icon: Clock, badge: 0, alert: false },
             {
               id: 'fridge' as const,
-              label: '冷凍庫',
+              label: t('wtTabFridge'),
               icon: Snowflake,
               badge: frozenItems.length,
               alert: readyFridgeCount > 0,
             },
             {
               id: 'saved' as const,
-              label: '救回生命',
+              label: t('wtTabSaved'),
               icon: ShieldCheck,
               badge: savedItems.length,
+              alert: false,
             },
-            { id: 'extension' as const, label: 'Chrome外掛', icon: Puzzle, badge: 0 },
-          ].map((t) => {
-            const Icon = t.icon;
+            { id: 'extension' as const, label: t('wtTabExt'), icon: Puzzle, badge: 0, alert: false },
+          ].map((tb) => {
+            const Icon = tb.icon;
             return (
               <button
-                key={t.id}
+                key={tb.id}
                 type="button"
-                onClick={() => setTab(t.id)}
+                onClick={() => setTab(tb.id)}
                 className={`relative py-2 px-1 rounded-xl border-2 text-[11px] font-black flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer ${
-                  tab === t.id
+                  tab === tb.id
                     ? 'bg-[#18181B] text-[#FFD43B] border-[#18181B] shadow-[2px_2px_0_#00A878]'
                     : 'bg-white text-[#18181B] border-[#18181B]/25 hover:border-[#18181B]'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
-                <span className="truncate">{t.label}</span>
-                {t.badge > 0 && (
+                <span className="truncate max-w-full">{tb.label}</span>
+                {tb.badge > 0 && (
                   <span
                     className={`absolute -top-1.5 -right-1 min-w-[17px] h-[17px] px-1 rounded-full text-[9px] font-black border border-[#18181B] flex items-center justify-center tabular-nums ${
-                      t.alert ? 'bg-[#FF4D3D] text-white' : 'bg-[#FFD43B] text-[#18181B]'
+                      tb.alert ? 'bg-[#FF4D3D] text-white' : 'bg-[#FFD43B] text-[#18181B]'
                     }`}
                   >
-                    {t.badge}
+                    {tb.badge}
                   </span>
                 )}
               </button>
@@ -316,23 +322,15 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
 
           {tab === 'calc' && (
             <>
-              {/* Personal Salary Card (100% local private) */}
               <div className="rounded-2xl bg-white border-2 border-[#18181B] shadow-[3px_3px_0_#18181B] p-3.5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="text-xs font-black text-[#18181B] flex items-center gap-1.5">
-                      <span>💼 我的真實時薪設定</span>
-                      <span className="px-1.5 py-0.5 rounded bg-[#E6FAF3] text-[#006B4C] text-[9px] font-black">
-                        僅存本機
-                      </span>
+                    <div className="text-xs font-black text-[#18181B] truncate">
+                      💼 {t('wtWageTitle')}
                     </div>
                     {!editingWage && (
                       <div className="text-[11px] font-bold text-[#52525B] mt-0.5 tabular-nums">
-                        換算時薪約{' '}
-                        <strong className="text-[#00A878]">
-                          NT${Math.round(computeWorkCost(1000, activeWage).hourlyTwd).toLocaleString('zh-TW')}/時
-                        </strong>
-                        （{activeWage.hoursPerDay}小時/天 · {activeWage.daysPerMonth}天/月）
+                        <strong className="text-[#00A878]">{hourlyDisplay}/h</strong> ({activeWage.hoursPerDay}h · {activeWage.daysPerMonth}d)
                       </div>
                     )}
                   </div>
@@ -341,7 +339,7 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
                     onClick={() => setEditingWage((v) => !v)}
                     className="px-2.5 py-1 rounded-full bg-[#FFF8D6] border-2 border-[#18181B] text-[11px] font-black text-[#18181B] shrink-0 cursor-pointer"
                   >
-                    {editingWage ? '收合' : '調整薪資'}
+                    {editingWage ? t('wtWageDone') : t('wtWageEdit')}
                   </button>
                 </div>
 
@@ -349,9 +347,9 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
                   <div className="mt-3 pt-3 border-t border-dashed border-[#E5DAC2] space-y-2.5">
                     <div className="grid grid-cols-3 gap-1.5">
                       {[
-                        { id: 'monthly' as const, label: '月薪' },
-                        { id: 'daily' as const, label: '日薪' },
-                        { id: 'hourly' as const, label: '時薪' },
+                        { id: 'monthly' as const, label: t('wtModeMonthly') },
+                        { id: 'daily' as const, label: t('wtModeDaily') },
+                        { id: 'hourly' as const, label: t('wtModeHourly') },
                       ].map((m) => (
                         <button
                           key={m.id}
@@ -370,12 +368,11 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
 
                     <div className="flex items-stretch gap-2 min-w-0">
                       <select
-                        aria-label="薪資幣別"
                         value={wageCurrency}
                         onChange={(e) => setWageCurrency(e.target.value as CurrencyCode)}
                         className="shrink-0 w-[108px] rounded-xl bg-[#FFFBF2] border-2 border-[#18181B] px-2 py-2 text-xs font-black text-[#00A878] focus:outline-none"
                       >
-                        {CURRENCY_LIST.map((c) => (
+                        {currencyList.map((c) => (
                           <option key={c.code} value={c.code}>
                             {c.label}
                           </option>
@@ -387,7 +384,6 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
                         min="1"
                         value={wageAmount}
                         onChange={(e) => setWageAmount(e.target.value)}
-                        placeholder="輸入薪資數字"
                         className="flex-1 min-w-0 w-full rounded-xl bg-[#FFFBF2] border-2 border-[#18181B] px-3 py-2 text-sm font-black text-[#18181B] tabular-nums focus:outline-none"
                       />
                     </div>
@@ -396,7 +392,7 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
                       <div className="grid grid-cols-2 gap-2">
                         <div className="min-w-0">
                           <label className="block text-[10px] font-bold text-[#71717A] mb-0.5">
-                            每日工時（小時）
+                            {t('wtHoursPerDay')}
                           </label>
                           <input
                             type="number"
@@ -411,7 +407,7 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
                         {wageMode === 'monthly' && (
                           <div className="min-w-0">
                             <label className="block text-[10px] font-bold text-[#71717A] mb-0.5">
-                              每月上班天數
+                              {t('wtDaysPerMonth')}
                             </label>
                             <input
                               type="number"
@@ -432,13 +428,12 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
                       onClick={handleSaveWage}
                       className="w-full py-2 rounded-xl bg-[#18181B] text-[#FFD43B] text-xs font-black cursor-pointer"
                     >
-                      套用到全站卡片（純本機儲存，絕不上傳）
+                      {t('wtSaveWageBtn')}
                     </button>
                   </div>
                 )}
               </div>
 
-              {/* Purchase Price -> Work Time Calculator */}
               <div className="rounded-2xl bg-white border-2 border-[#18181B] shadow-[3px_3px_0_#18181B] p-4 space-y-3">
                 <div className="space-y-2">
                   <input
@@ -446,17 +441,16 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
                     maxLength={60}
                     value={itemTitle}
                     onChange={(e) => setItemTitle(e.target.value)}
-                    placeholder="想買什麼？（例：AirPods Pro / 聯名球鞋 / 鍵盤）"
+                    placeholder={t('wtItemPlaceholder')}
                     className="w-full min-w-0 rounded-xl bg-[#FFFBF2] border-2 border-[#18181B] px-3 py-2 text-sm font-bold text-[#18181B] focus:outline-none focus:border-[#00A878]"
                   />
                   <div className="flex items-stretch gap-2 min-w-0">
                     <select
-                      aria-label="商品幣別"
                       value={itemCurrency}
                       onChange={(e) => setItemCurrency(e.target.value as CurrencyCode)}
                       className="shrink-0 w-[108px] rounded-xl bg-[#FFFBF2] border-2 border-[#18181B] px-2 py-2 text-xs font-black text-[#00A878] focus:outline-none"
                     >
-                      {CURRENCY_LIST.map((c) => (
+                      {currencyList.map((c) => (
                         <option key={c.code} value={c.code}>
                           {c.label}
                         </option>
@@ -468,7 +462,7 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
                       min="1"
                       value={itemPrice}
                       onChange={(e) => setItemPrice(e.target.value)}
-                      placeholder="商品價格"
+                      placeholder={t('wtPricePlaceholder')}
                       className="flex-1 min-w-0 w-full rounded-xl bg-[#FFFBF2] border-2 border-[#18181B] px-3 py-2 text-base font-black text-[#FF4D3D] tabular-nums focus:outline-none focus:border-[#00A878]"
                     />
                   </div>
@@ -476,15 +470,13 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
 
                 {cost && (
                   <div className="rounded-2xl bg-[#18181B] text-white p-4 space-y-2.5 text-center">
-                    <div className="text-[11px] font-bold text-[#FFD43B]">
-                      ⏳ 為了買這件東西，你要賣命上班：
-                    </div>
+                    <div className="text-[11px] font-bold text-[#FFD43B]">{t('wtResultLead')}</div>
                     <div className="text-2xl sm:text-3xl font-black text-[#FFD43B] tracking-tight tabular-nums">
                       {cost.fullLabel}
                     </div>
                     <div className="space-y-1">
                       <div className="flex justify-between text-[10px] font-bold text-white/80 tabular-nums">
-                        <span>燃燒本月工作時間</span>
+                        <span>{t('wtMonthBurn')}</span>
                         <span className="text-[#FF7A6E]">{cost.pctOfMonth}%</span>
                       </div>
                       <div className="h-2.5 w-full rounded-full bg-white/15 overflow-hidden">
@@ -495,7 +487,7 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
                       </div>
                     </div>
                     <div className="text-[11px] font-semibold text-white/85 pt-0.5">
-                      🧋 {buildPriceComparison(priceTwd)}
+                      🧋 {buildPriceComparison(priceTwd, lang)}
                     </div>
                     <p className="rounded-xl bg-white/10 px-3 py-2 text-xs font-bold text-[#FFF8D6] text-left leading-relaxed">
                       {cost.roast}
@@ -503,28 +495,26 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
                   </div>
                 )}
 
-                {/* PauseBuy Decision Actions */}
                 {cost && (
                   <div className="space-y-2 pt-1">
                     <button
                       type="button"
                       onClick={handleSkipNow}
-                      className="w-full py-2.5 rounded-2xl bg-[#00A878] hover:bg-[#008F66] border-2 border-[#18181B] shadow-[3px_3px_0_#18181B] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none text-white text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="w-full py-2.5 rounded-2xl bg-[#00A878] hover:bg-[#008F66] border-2 border-[#18181B] shadow-[3px_3px_0_#18181B] text-white text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      <ShieldCheck className="w-4 h-4" />
-                      不值得！忍住不買，立刻救回 {cost.compactLabel} 生命
+                      <ShieldCheck className="w-4 h-4 shrink-0" />
+                      <span>{t('wtSkipSaveBtn', { time: cost.compactLabel })}</span>
                     </button>
 
                     <div className="flex items-center gap-2 min-w-0">
                       <select
-                        aria-label="冷靜時間"
                         value={waitHours}
                         onChange={(e) => setWaitHours(Number(e.target.value))}
-                        className="shrink-0 w-[108px] rounded-xl bg-[#EFF6FF] border-2 border-[#18181B] px-2 py-2 text-xs font-black text-[#1D4ED8] focus:outline-none"
+                        className="shrink-0 w-[112px] rounded-xl bg-[#EFF6FF] border-2 border-[#18181B] px-2 py-2 text-xs font-black text-[#1D4ED8] focus:outline-none"
                       >
-                        <option value={24}>冷凍 24h</option>
-                        <option value={72}>冷凍 3 天</option>
-                        <option value={168}>冷凍 7 天</option>
+                        <option value={24}>{t('wtFreeze24h')}</option>
+                        <option value={72}>{t('wtFreeze72h')}</option>
+                        <option value={168}>{t('wtFreeze168h')}</option>
                       </select>
                       <button
                         type="button"
@@ -532,7 +522,7 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
                         className="flex-1 min-w-0 py-2 px-3 rounded-xl bg-[#FFD43B] hover:bg-[#F5C423] border-2 border-[#18181B] shadow-[2px_2px_0_#18181B] text-[#18181B] text-xs font-black inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer"
                       >
                         <Snowflake className="w-3.5 h-3.5 shrink-0" />
-                        先放冷凍庫冷靜
+                        <span className="truncate">{t('wtFreezeBtn')}</span>
                       </button>
                     </div>
 
@@ -541,8 +531,8 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
                       onClick={handleEscalateToCourt}
                       className="w-full py-2 rounded-xl bg-white hover:bg-[#FFF0EE] border-2 border-[#18181B] text-[#FF4D3D] text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      <Gavel className="w-3.5 h-3.5" />
-                      還是選不出來？一鍵丟上消費法庭給網友公審！
+                      <Gavel className="w-3.5 h-3.5 shrink-0" />
+                      <span>{t('wtEscalateBtn')}</span>
                     </button>
                   </div>
                 )}
@@ -553,21 +543,19 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
           {tab === 'fridge' && (
             <div className="space-y-3">
               <div className="rounded-2xl bg-[#EFF6FF] border-2 border-[#18181B] p-3 text-xs font-bold text-[#1E3A8A] leading-relaxed">
-                🧊 <strong>購物冷凍庫原則</strong>：把衝動想買的東西先冰起來 24～168 小時。時間到回來如果已經滅火，按「不買賺到了」直接計入你救回的生命工時！
+                {t('wtFridgeTip')}
               </div>
 
               {frozenItems.length === 0 ? (
                 <div className="rounded-2xl bg-white border-2 border-[#18181B] p-8 text-center">
                   <div className="text-3xl mb-2">🧊</div>
-                  <p className="text-sm font-black text-[#18181B]">冷凍庫目前空空的</p>
-                  <p className="text-xs text-[#71717A] mt-1">
-                    回到「工時換算」把猶豫中的商品先丟進來冷靜吧！
-                  </p>
+                  <p className="text-sm font-black text-[#18181B]">{t('wtFridgeEmptyTitle')}</p>
+                  <p className="text-xs text-[#71717A] mt-1">{t('wtFridgeEmptyDesc')}</p>
                 </div>
               ) : (
                 frozenItems.map((item) => {
-                  const status = formatCountdown(item.unlockAt, nowTick);
-                  const dur = formatWorkDuration(item.workMinutes, activeWage.hoursPerDay);
+                  const status = formatCountdown(item.unlockAt);
+                  const dur = formatWorkDuration(item.workMinutes, activeWage.hoursPerDay, lang);
                   return (
                     <div
                       key={item.id}
@@ -582,7 +570,7 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
                           </div>
                           <div className="flex items-center gap-1.5 flex-wrap mt-1">
                             <span className="px-2 py-0.5 rounded-md bg-[#FF4D3D] text-white text-xs font-black tabular-nums">
-                              {formatMoney(item.price, item.currency)}
+                              {formatMoney(item.price, item.currency, lang)}
                             </span>
                             <span className="px-2 py-0.5 rounded-md bg-[#18181B] text-[#FFD43B] text-[10px] font-black tabular-nums">
                               ⏱️ {dur.full}
@@ -592,18 +580,14 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
                         <button
                           type="button"
                           onClick={() => onRemoveFrozen(item.id)}
-                          aria-label="移除冷凍項目"
+                          aria-label={t('delete')}
                           className="p-1.5 rounded-lg text-[#71717A] hover:text-[#FF4D3D] cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
 
-                      <div
-                        className={`text-[11px] font-black ${
-                          status.ready ? 'text-[#FF4D3D]' : 'text-[#2563EB]'
-                        }`}
-                      >
+                      <div className={`text-[11px] font-black ${status.ready ? 'text-[#FF4D3D]' : 'text-[#2563EB]'}`}>
                         {status.label}
                       </div>
 
@@ -624,11 +608,11 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
                               item.id
                             );
                             playTempleChime(false);
-                            flashMsg(`🎉 滅火成功！救回 ${dur.full} 生命！`);
+                            flashMsg(`🎉 +${dur.full}`);
                           }}
                           className="py-2 rounded-xl bg-[#00A878] border-2 border-[#18181B] text-white text-[11px] font-black cursor-pointer"
                         >
-                          🛡️ 滅火了！不買賺到
+                          {t('wtFridgeResistedBtn')}
                         </button>
                         <button
                           type="button"
@@ -639,12 +623,12 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
                               title: item.title,
                               price: item.price,
                               currency: item.currency,
-                              reason: `已經冷凍 ${item.waitHours} 小時還是好想買！換算要上班 ${dur.full}，請大家開庭幫我決定！`,
+                              reason: `${t('workHoursLabel', { time: dur.full })}`,
                             });
                           }}
                           className="py-2 rounded-xl bg-[#FFF8D6] border-2 border-[#18181B] text-[#18181B] text-[11px] font-black cursor-pointer"
                         >
-                          ⚖️ 還想買，丟公審
+                          {t('wtFridgeCourtBtn')}
                         </button>
                       </div>
                     </div>
@@ -657,40 +641,50 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
           {tab === 'saved' && (() => {
             const basePrincipal = savedTotals.twd > 0 ? savedTotals.twd : 10000;
             const isPreviewPrincipal = savedTotals.twd <= 0;
-            const projection = computeCompoundProjection(
-              basePrincipal,
-              compoundYears,
-              compoundRate
-            );
+            const projection = computeCompoundProjection(basePrincipal, compoundYears, compoundRate);
             const investGuide = getOptionalInvestGuide('worktime_saved_tab');
             const tipJar = getOptionalTipJar('worktime_saved_tab');
+            const savedMoneyDisplay = formatMoney(
+              fromTwd(savedTotals.twd, defaultCurrency),
+              defaultCurrency,
+              lang
+            );
+            const futureDisplay = formatMoney(
+              fromTwd(projection.futureValueTwd, defaultCurrency),
+              defaultCurrency,
+              lang
+            );
+            const profitDisplay = formatMoney(
+              fromTwd(projection.profitTwd, defaultCurrency),
+              defaultCurrency,
+              lang
+            );
 
             return (
               <div className="space-y-3">
                 <div className="rounded-2xl bg-[#18181B] text-white border-2 border-[#18181B] shadow-[4px_4px_0_#00A878] p-4 space-y-3 text-center">
                   <div className="grid grid-cols-2 gap-3">
                     <div className="rounded-xl bg-white/10 p-3">
-                      <div className="text-[10px] font-bold text-white/75">累計忍住省下</div>
+                      <div className="text-[10px] font-bold text-white/75">{t('wtSavedMoneyLabel')}</div>
                       <div className="text-xl font-black text-[#FFD43B] tabular-nums mt-0.5">
-                        NT${savedTotals.twd.toLocaleString('zh-TW')}
+                        {savedMoneyDisplay}
                       </div>
                     </div>
                     <div className="rounded-xl bg-white/10 p-3">
-                      <div className="text-[10px] font-bold text-white/75">累計救回生命工時</div>
+                      <div className="text-[10px] font-bold text-white/75">{t('wtSavedTimeLabel')}</div>
                       <div className="text-xl font-black text-[#34D399] tabular-nums mt-0.5">
-                        {savedTotals.hasAny ? savedTotals.duration.compact : '0 分鐘'}
+                        {savedTotals.hasAny ? savedTotals.duration.compact : '0'}
                       </div>
                     </div>
                   </div>
 
-                  {/* Mechanism 3: Interactive Saved-Money Compound Converter */}
                   <div className="rounded-xl bg-white/10 p-3 space-y-2 text-left">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <span className="text-[11px] font-black text-[#FFD43B]">
-                        📈 把省下的錢變成資產
+                        {t('wtCompoundTitle')}
                         {isPreviewPrincipal && (
                           <span className="ml-1 text-[10px] font-semibold text-white/70">
-                            （以 NT$10,000 試算）
+                            {t('wtCompoundSampleNote')}
                           </span>
                         )}
                       </span>
@@ -706,17 +700,17 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
                                 : 'bg-white/15 text-white/80 hover:bg-white/25'
                             }`}
                           >
-                            {yr}年
+                            {t('wtCompoundYears', { y: yr })}
                           </button>
                         ))}
                       </div>
                     </div>
 
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      {([
-                        { rate: 0.03 as const, label: '3% 高利活存/美債' },
-                        { rate: 0.07 as const, label: '7% 市值型 ETF' },
-                      ]).map((opt) => (
+                      {[
+                        { rate: 0.03 as const, label: t('wtRate3') },
+                        { rate: 0.07 as const, label: t('wtRate7') },
+                      ].map((opt) => (
                         <button
                           key={opt.rate}
                           type="button"
@@ -735,14 +729,12 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
                     <div className="flex items-baseline justify-between gap-2 flex-wrap pt-0.5 tabular-nums">
                       <div>
                         <span className="text-[11px] text-white/75">
-                          {projection.years} 年後會滾成{' '}
+                          {t('wtCompoundResult', { y: projection.years })}{' '}
                         </span>
-                        <strong className="text-lg font-black text-[#FFD43B]">
-                          NT${projection.futureValueTwd.toLocaleString('zh-TW')}
-                        </strong>
+                        <strong className="text-lg font-black text-[#FFD43B]">{futureDisplay}</strong>
                       </div>
                       <span className="text-[11px] font-black text-[#34D399]">
-                        +NT${projection.profitTwd.toLocaleString('zh-TW')} 複利多賺
+                        {t('wtCompoundProfit', { profit: profitDisplay })}
                       </span>
                     </div>
 
@@ -770,32 +762,31 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
                 {savedItems.length === 0 ? (
                   <div className="rounded-2xl bg-white border-2 border-[#18181B] p-8 text-center">
                     <div className="text-3xl mb-2">🛡️</div>
-                    <p className="text-sm font-black text-[#18181B]">還沒有忍住沒買的紀錄</p>
-                    <p className="text-xs text-[#71717A] mt-1">
-                      下次手癢時算完生命工時按「忍住不買」，看著救回來的時數會超有成就感！
-                    </p>
+                    <p className="text-sm font-black text-[#18181B]">{t('wtSavedEmptyTitle')}</p>
+                    <p className="text-xs text-[#71717A] mt-1">{t('wtSavedEmptyDesc')}</p>
                   </div>
                 ) : (
                   <div className="space-y-2">
                     {savedItems.map((item) => {
-                      const dur = formatWorkDuration(item.workMinutes, activeWage.hoursPerDay);
+                      const dur = formatWorkDuration(item.workMinutes, activeWage.hoursPerDay, lang);
                       return (
                         <div
                           key={item.id}
                           className="rounded-xl bg-white border-2 border-[#18181B] px-3 py-2.5 flex items-center justify-between gap-2"
                         >
                           <div className="min-w-0 flex-1">
-                            <div className="text-xs font-black text-[#18181B] truncate">
-                              {item.title}
-                            </div>
+                            <div className="text-xs font-black text-[#18181B] truncate">{item.title}</div>
                             <div className="text-[10px] font-bold text-[#008F66] tabular-nums mt-0.5">
-                              省下 {formatMoney(item.price, item.currency)} · 救回 {dur.full}
+                              {t('wtSavedRowMeta', {
+                                money: formatMoney(item.price, item.currency, lang),
+                                time: dur.full,
+                              })}
                             </div>
                           </div>
                           <button
                             type="button"
                             onClick={() => onRemoveSaved(item.id)}
-                            aria-label="刪除紀錄"
+                            aria-label={t('delete')}
                             className="p-1.5 text-[#71717A] hover:text-[#FF4D3D] shrink-0 cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -806,13 +797,10 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
                   </div>
                 )}
 
-                {/* Mechanism 1: Subtle, warm creator support note (organic LINE sticker reward + optional tip jar) */}
                 <div className="rounded-2xl bg-[#FFF8D6] border-2 border-[#18181B]/25 p-3 space-y-2">
-                  <div className="text-xs font-black text-[#18181B]">
-                    🐸 少加班一點，準時下班更快樂！
-                  </div>
+                  <div className="text-xs font-black text-[#18181B]">{t('creatorSavedTitle')}</div>
                   <p className="text-[11px] font-medium text-[#52525B] leading-relaxed">
-                    這個工具完全免費、零廣告。如果剛好幫你守住荷包，歡迎順手逛逛同作者的原創<strong>「{CREATOR_STICKER.name}」</strong>LINE 貼圖（{CREATOR_STICKER.tagline}），用不到一杯珍奶的錢帶回家最實用～
+                    {t('creatorSavedBody')}
                   </p>
                   <div className="flex items-center gap-2 flex-wrap pt-0.5">
                     <a
@@ -826,18 +814,16 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
                       }
                       className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#00A878] text-white border border-[#18181B] text-[11px] font-black"
                     >
-                      LINE 商店看看波波 →
+                      {t('creatorStoreBtn')}
                     </a>
                     <a
                       href={getLineStickerPreviewUrl('worktime_saved_tab')}
                       target="_blank"
                       rel="noopener noreferrer"
-                      onClick={() =>
-                        trackMonetizeClick('worktime_saved_tab', 'line_sticker_preview')
-                      }
+                      onClick={() => trackMonetizeClick('worktime_saved_tab', 'line_sticker_preview')}
                       className="text-[11px] font-bold text-[#52525B] underline hover:text-[#18181B]"
                     >
-                      先看 16 款貼圖預覽
+                      {t('creatorPreviewBtn')}
                     </a>
                     {tipJar && (
                       <a
@@ -865,73 +851,80 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <h3 className="text-sm font-black text-[#18181B]">
-                        消費法庭 · Chrome 衝動抑制外掛
-                      </h3>
+                      <h3 className="text-sm font-black text-[#18181B]">{t('wtExtTitle')}</h3>
                       <span className="px-1.5 py-0.5 rounded bg-[#18181B] text-[#FFD43B] text-[9px] font-black">
-                        v2.0 完整版
+                        v2.0
                       </span>
                     </div>
                     <p className="text-[11px] font-medium text-[#52525B] mt-0.5 leading-relaxed">
-                      逛<strong>蝦皮、momo、PChome、博客來、Amazon</strong>時自動把價格換算成你的上班工時，附<strong>結帳 5 秒冷靜盾</strong>、<strong>冷凍庫 Chrome 到期通知</strong>與<strong>右鍵一鍵送公審</strong>！
+                      {t('wtExtDesc')}
                     </p>
                   </div>
                 </div>
 
-                {/* v2.0 Feature Pills */}
                 <div className="grid grid-cols-2 gap-1.5 text-[11px] font-bold text-[#18181B]">
                   <div className="rounded-xl bg-[#FFFBF2] border border-[#E5DAC2] px-2.5 py-1.5">
-                    ⏱️ 並排／取代雙模式（支援拆分標價）
+                    {t('wtExtFeat1')}
                   </div>
                   <div className="rounded-xl bg-[#FFFBF2] border border-[#E5DAC2] px-2.5 py-1.5">
-                    ✋ 按「去結帳」前 5 秒冷靜盾
+                    {t('wtExtFeat2')}
                   </div>
                   <div className="rounded-xl bg-[#FFFBF2] border border-[#E5DAC2] px-2.5 py-1.5">
-                    🧊 冷凍庫 24h/3天 Chrome 到期提醒
+                    {t('wtExtFeat3')}
                   </div>
                   <div className="rounded-xl bg-[#FFFBF2] border border-[#E5DAC2] px-2.5 py-1.5">
-                    🖱️ 反白文字右鍵送公審＋單站暫停
+                    {t('wtExtFeat4')}
                   </div>
                 </div>
 
-                {/* Visual Mock Preview */}
                 <div className="rounded-xl bg-[#FFFBF2] border-2 border-dashed border-[#18181B] p-3 space-y-1.5 text-xs">
-                  <div className="text-[10px] font-black text-[#71717A]">購物網站實際顯示效果預覽：</div>
+                  <div className="text-[10px] font-black text-[#71717A]">{t('wtExtPreviewLabel')}</div>
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-black text-[#FF4D3D] text-sm tabular-nums">NT$12,900</span>
+                    <span className="font-black text-[#FF4D3D] text-sm tabular-nums">
+                      {formatMoney(defaultCurrency === 'USD' ? 399 : 12900, defaultCurrency, lang)}
+                    </span>
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FFD43B] border border-[#18181B] text-[#18181B] text-[11px] font-black">
-                      ⏱️ 上班 6天5小時
+                      ⏱️ {t('wtDurationDays', { d: 6, h: 5 })}
                     </span>
                     <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-[#18181B] text-[#FFD43B] text-[10px] font-black">
-                      ⚖️ 送公審
+                      ⚖️ {t('brandName')}
                     </span>
                   </div>
                 </div>
 
-                <a
-                  href="/downloads/spend-court-pausebuy-extension.zip"
-                  download="spend-court-pausebuy-extension.zip"
-                  onClick={() => trackEvent('download_chrome_extension', { version: '2.0.0' })}
-                  className="w-full py-3 rounded-full bg-[#00A878] hover:bg-[#008F66] border-2 border-[#18181B] shadow-[3px_3px_0_#18181B] text-white text-xs font-black inline-flex items-center justify-center gap-2"
-                >
-                  <Download className="w-4 h-4" />
-                  下載 Chrome 外掛 v2.0（Manifest V3 · 免費）
-                </a>
-
-                <div className="rounded-xl bg-[#FFF8D6] border border-[#F5C423] p-3 text-[11px] text-[#451A03] space-y-1 leading-relaxed">
-                  <div className="font-black">30 秒載入 Chrome（或直接上架 Chrome Web Store）：</div>
-                  <ol className="list-decimal list-inside space-y-0.5 font-medium">
-                    <li>下載並解壓縮 <code>spend-court-pausebuy-extension.zip</code></li>
-                    <li>在 Chrome 網址列開啟 <code>chrome://extensions</code> 並打開右上角「開發人員模式」</li>
-                    <li>點擊「載入未封裝項目」選擇解壓縮後的資料夾即完成！壓縮包已符合 Web Store 標準圖示與權限規範，可直接上傳審核。</li>
-                  </ol>
-                  <div className="pt-1 text-[10px] text-[#78350F]">
-                    🔒 100% 純本機運算零追蹤 ·{' '}
-                    <a href="/privacy" target="_blank" rel="noopener noreferrer" className="underline font-black">
-                      查看隱私權政策 →
+                {storeUrl ? (
+                  <a
+                    href={storeUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => trackEvent('click_chrome_webstore')}
+                    className="w-full py-3 rounded-full bg-[#00A878] hover:bg-[#008F66] border-2 border-[#18181B] shadow-[3px_3px_0_#18181B] text-white text-xs font-black inline-flex items-center justify-center gap-2"
+                  >
+                    <ExternalLink className="w-4 h-4" />
+                    {t('wtExtStoreBtn')}
+                  </a>
+                ) : (
+                  <>
+                    <a
+                      href="/downloads/spend-court-pausebuy-extension.zip"
+                      download="spend-court-pausebuy-extension.zip"
+                      onClick={() => trackEvent('download_chrome_extension', { version: '2.0.0' })}
+                      className="w-full py-3 rounded-full bg-[#00A878] hover:bg-[#008F66] border-2 border-[#18181B] shadow-[3px_3px_0_#18181B] text-white text-xs font-black inline-flex items-center justify-center gap-2"
+                    >
+                      <Download className="w-4 h-4" />
+                      {t('wtExtDownloadBtn')}
                     </a>
-                  </div>
-                </div>
+                    <div className="rounded-xl bg-[#FFF8D6] border border-[#F5C423] p-3 text-[11px] text-[#451A03] space-y-1.5 leading-relaxed">
+                      <p className="font-semibold">{t('wtExtStorePendingNote')}</p>
+                      <div className="text-[10px] text-[#78350F]">
+                        🔒{' '}
+                        <a href="/privacy" target="_blank" rel="noopener noreferrer" className="underline font-black">
+                          {t('wtExtPrivacyLink')}
+                        </a>
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
           )}
