@@ -30,6 +30,8 @@ import {
 import { isSampleRequest } from './RequestCard';
 import { MoonBlockModal } from './MoonBlockModal';
 import { computeWorkCost, type WageProfile } from '../services/workTimeService';
+import { buildPriceCompareLinks } from '../utils/monetization';
+import { trackEvent } from '../services/analyticsService';
 
 interface RequestDetailModalProps {
   request: ApprovalRequest;
@@ -529,6 +531,35 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
                     </div>
                   </div>
                 )}
+              </div>
+            )}
+
+            {/* Verdict-Gated Smart Price Compare (ONLY when majority approves — never pushes rejected items!) */}
+            {verdict.type === 'approved' && (
+              <div className="pt-2.5 border-t border-dashed border-[#E5DAC2] space-y-1.5">
+                <div className="text-[11px] font-bold text-[#006B4C]">
+                  💡 陪審團多數准買了！至少別買貴，順手查一下低價：
+                </div>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {buildPriceCompareLinks(request.title).map((link) => (
+                    <a
+                      key={link.id}
+                      href={link.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() =>
+                        trackEvent('click_price_compare', {
+                          merchant: link.id,
+                          case_id: request.id,
+                          price_twd: Math.round(request.priceTwd),
+                        })
+                      }
+                      className="px-2.5 py-1 rounded-full bg-[#FFFBF2] hover:bg-[#FFD43B] border border-[#18181B] text-[11px] font-black text-[#18181B] transition-colors"
+                    >
+                      🔎 {link.label} →
+                    </a>
+                  ))}
+                </div>
               </div>
             )}
           </div>

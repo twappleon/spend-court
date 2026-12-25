@@ -23,6 +23,11 @@ import {
 } from '../services/workTimeService';
 import { playGavelStamp, playTempleChime } from '../utils/soundEffects';
 import { trackEvent } from '../services/analyticsService';
+import {
+  LINE_STICKER_PREVIEW_URL,
+  LINE_STICKER_STORE_URL,
+  computeTenYearCompound,
+} from '../utils/monetization';
 
 interface WorkTimeInhibitorModalProps {
   wage: WageProfile;
@@ -645,19 +650,29 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
 
           {tab === 'saved' && (
             <div className="space-y-3">
-              <div className="rounded-2xl bg-[#18181B] text-white border-2 border-[#18181B] shadow-[4px_4px_0_#00A878] p-4 grid grid-cols-2 gap-3 text-center">
-                <div className="rounded-xl bg-white/10 p-3">
-                  <div className="text-[10px] font-bold text-white/75">累計忍住省下</div>
-                  <div className="text-xl font-black text-[#FFD43B] tabular-nums mt-0.5">
-                    NT${savedTotals.twd.toLocaleString('zh-TW')}
+              <div className="rounded-2xl bg-[#18181B] text-white border-2 border-[#18181B] shadow-[4px_4px_0_#00A878] p-4 space-y-2.5 text-center">
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="rounded-xl bg-white/10 p-3">
+                    <div className="text-[10px] font-bold text-white/75">累計忍住省下</div>
+                    <div className="text-xl font-black text-[#FFD43B] tabular-nums mt-0.5">
+                      NT${savedTotals.twd.toLocaleString('zh-TW')}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-white/10 p-3">
+                    <div className="text-[10px] font-bold text-white/75">累計救回生命工時</div>
+                    <div className="text-xl font-black text-[#34D399] tabular-nums mt-0.5">
+                      {savedTotals.hasAny ? savedTotals.duration.compact : '0 分鐘'}
+                    </div>
                   </div>
                 </div>
-                <div className="rounded-xl bg-white/10 p-3">
-                  <div className="text-[10px] font-bold text-white/75">累計救回生命工時</div>
-                  <div className="text-xl font-black text-[#34D399] tabular-nums mt-0.5">
-                    {savedTotals.hasAny ? savedTotals.duration.compact : '0 分鐘'}
+                {savedTotals.twd > 0 && (
+                  <div className="rounded-xl bg-white/10 px-3 py-2 text-[11px] font-bold text-[#E6FAF3] tabular-nums">
+                    📈 若改放年化 7% 大盤 ETF，10 年後會滾成{' '}
+                    <strong className="text-[#FFD43B]">
+                      NT${computeTenYearCompound(savedTotals.twd).toLocaleString('zh-TW')}
+                    </strong>
                   </div>
-                </div>
+                )}
               </div>
 
               {savedItems.length === 0 ? (
@@ -698,6 +713,46 @@ export const WorkTimeInhibitorModal: React.FC<WorkTimeInhibitorModalProps> = ({
                   })}
                 </div>
               )}
+
+              {/* Subtle, warm creator support note (organic LINE sticker reward) */}
+              <div className="rounded-2xl bg-[#FFF8D6] border-2 border-[#18181B]/25 p-3 space-y-2">
+                <div className="text-xs font-black text-[#18181B]">
+                  🐸 少加班一點，準時下班更快樂！
+                </div>
+                <p className="text-[11px] font-medium text-[#52525B] leading-relaxed">
+                  這個工具完全免費、零廣告。如果剛好幫你守住荷包，歡迎順手逛逛同作者的原創<strong>「波波下班逃走中」</strong>LINE 貼圖（準時下班、通勤、躺平 16 款），用不到一杯珍奶的錢帶回家最實用～
+                </p>
+                <div className="flex items-center gap-2 flex-wrap pt-0.5">
+                  <a
+                    href={LINE_STICKER_STORE_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() =>
+                      trackEvent('click_monetize', {
+                        placement: 'worktime_saved_tab',
+                        target: 'line_sticker_store',
+                      })
+                    }
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#00A878] text-white border border-[#18181B] text-[11px] font-black"
+                  >
+                    LINE 商店看看波波 →
+                  </a>
+                  <a
+                    href={LINE_STICKER_PREVIEW_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() =>
+                      trackEvent('click_monetize', {
+                        placement: 'worktime_saved_tab',
+                        target: 'line_sticker_preview',
+                      })
+                    }
+                    className="text-[11px] font-bold text-[#52525B] underline hover:text-[#18181B]"
+                  >
+                    先看 16 款貼圖預覽
+                  </a>
+                </div>
+              </div>
             </div>
           )}
 

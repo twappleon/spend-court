@@ -1256,26 +1256,53 @@ export const App: React.FC = () => {
               ))}
             </div>
 
-            {/* Sister Site Ecosystem Cross-Link */}
-            <a
-              href="https://regretradar.org/"
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => trackEvent('click_sister_site', { target: 'regretradar' })}
-              className="block rounded-2xl bg-[#FFF8D6] hover:bg-[#FFD43B]/60 border-2 border-[#18181B] px-3.5 py-2.5 transition-colors"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="text-xs font-black text-[#18181B]">
-                    🏝️ 姐妹免費社群：避雷島 RegretRadar
+            {/* Sister Site + Organic Creator Sticker Support (zero hard-sell) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <a
+                href="https://regretradar.org/?utm_source=spend_court&utm_medium=sister_ecosystem"
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => trackEvent('click_sister_site', { target: 'regretradar' })}
+                className="block rounded-2xl bg-[#FFF8D6] hover:bg-[#FFD43B]/60 border-2 border-[#18181B] px-3.5 py-2.5 transition-colors"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-black text-[#18181B]">
+                      🏝️ 姐妹免費社群：避雷島
+                    </div>
+                    <p className="text-[11px] font-medium text-[#451A03] mt-0.5 leading-snug">
+                      看真人消費、轉職、租房 7～90 天結局與後悔指數 →
+                    </p>
                   </div>
-                  <p className="text-[11px] font-medium text-[#451A03] mt-0.5 leading-snug">
-                    買前不只投票！去看真人消費、轉職、租房、3C、理財 7～90 天真實結局與後悔指數 →
-                  </p>
+                  <ExternalLink className="w-3.5 h-3.5 text-[#18181B] shrink-0 mt-0.5" />
                 </div>
-                <ExternalLink className="w-4 h-4 text-[#18181B] shrink-0" />
-              </div>
-            </a>
+              </a>
+
+              <a
+                href="https://store.line.me/stickershop/product/37923366/zh-Hant?utm_source=spend_court&utm_medium=footer_card&utm_campaign=bobo_offwork"
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() =>
+                  trackEvent('click_monetize', {
+                    placement: 'footer_card',
+                    target: 'line_sticker_bobo',
+                  })
+                }
+                className="block rounded-2xl bg-[#E6FAF3] hover:bg-[#CCF3E6] border-2 border-[#18181B] px-3.5 py-2.5 transition-colors"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-black text-[#18181B]">
+                      🐸 喜歡這個免費小工具？
+                    </div>
+                    <p className="text-[11px] font-medium text-[#006B4C] mt-0.5 leading-snug">
+                      免打賞！順手逛同作者「波波下班逃走中」LINE 貼圖支持我們 →
+                    </p>
+                  </div>
+                  <ExternalLink className="w-3.5 h-3.5 text-[#18181B] shrink-0 mt-0.5" />
+                </div>
+              </a>
+            </div>
 
             <div className="pt-2 border-t border-dashed border-[#E5DAC2] flex items-center justify-between flex-wrap gap-2 text-[10px] font-bold text-[#71717A]">
               <span>© 消費法庭 Spend Court · spend-court.cloud.run</span>
