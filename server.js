@@ -154,6 +154,67 @@ app.use((_req, res, next) => {
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', service: 'spend-court' });
 });
+// ── Cloudflare Workers AI (免費 10k neurons/日, 08:00 TW 重置)：毒舌初審升級 ──
+// 無憑證 / 超額(422/429) / 逾時 → 回 template fallback，絕不擋住建案流程
+const CF_AI_MODEL = process.env.CF_AI_MODEL || '@cf/meta-llama-3.1-8b-instruct';
+const CF_AI_FALLBACK = (item, priceTwd) =>
+  `案件已受理！${item} NT${Math.round(priceTwd || 0).toLocaleString('zh-TW')}，理由聽起來有點道理、又有點像藉口，交給廣場理性判官公決。`;
+
+async function cloudflareAiVerdict(item, priceTwd, reason) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 10000);
+  try {
+    const resp = await fetch(
+      `https://api.cloudflare.com/client/v4/accounts/${process.env.CF_ACCOUNT_ID}/ai/v1`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${process.env.CF_API_TOKEN}`,
+        },
+        body: JSON.stringify({
+          model: CF_AI_MODEL,
+          messages: [
+            { role: 'system', content: '你是「消費法庭」的毒舌初審判官。用繁體中文，毒舌但有道理，不超過 60 字。不准推薦特定品牌、不准承諾功效、不准涉及價格以外的金融建議。' },
+            { role: 'user', content: `商品：${item}\n價格：NT${priceTwd}\n購買理由：${reason}\n請給毒舌初審評語。` },
+          ],
+        }),
+        signal: ctrl.signal,
+      }
+    );
+    if (!resp.ok) throw new Error(`CF ai/v1 HTTP ${resp.status}`);
+    const data = await resp.json();
+    const text = ((data && data.result && data.result.message && data.result.message.content) || '').trim();
+    if (!text) throw new Error('CF ai/v1 empty content');
+    return text.slice(0, 240);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+app.post('/api/ai-verdict', (req, res) => {
+  let raw = '';
+  req.on('data', (chunk) => { raw += chunk; if (raw.length > 10000) req.destroy(); });
+  req.on('end', () => {
+    let item = undefined, reason = undefined, priceTwd = 0;
+    try {
+      const b = JSON.parse(raw || '{}');
+      item = b.item; reason = b.reason; priceTwd = Number(b.priceTwd) || 0;
+    } catch { /* malformed body -> 400 */ }
+    if (!item || !reason) { res.status(400).json({ ok: false, error: 'missing item or reason' }); return; }
+    if (!process.env.CF_API_TOKEN || !process.env.CF_ACCOUNT_ID) {
+      res.json({ ok: true, verdict: CF_AI_FALLBACK(item, priceTwd), source: 'template_no_credential' });
+      return;
+    }
+    cloudflareAiVerdict(item, priceTwd, reason)
+      .then((verdict) => res.json({ ok: true, verdict, source: 'cloudflare-workers-ai' }))
+      .catch((err) => {
+        console.warn('[ai-verdict] CF fallback:', err && err.message ? err.message : err);
+        res.json({ ok: true, verdict: CF_AI_FALLBACK(item, priceTwd), source: 'template_fallback' });
+      });
+  });
+});
+
 
 async function getCachedPlazaSnapshot() {
   const now = Date.now();

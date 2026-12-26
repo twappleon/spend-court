@@ -33,7 +33,7 @@ import {
   buildPriceComparison,
   generateDefaultAlias,
   generateInviteCode,
-  generateSassyPreliminaryVerdict,
+  generateSassyPreliminaryVerdict, fetchCloudflareAiVerdict,
   toTwd,
 } from '../utils/judgeEngine';
 
@@ -296,12 +296,14 @@ export async function createApprovalRequest(input: CreateRequestInput): Promise<
   const price = Math.round(input.price * 100) / 100;
   const priceTwd = toTwd(price, input.currency);
   const priceComparison = buildPriceComparison(priceTwd).slice(0, 120);
-  const { aiVerdict, aiTone } = generateSassyPreliminaryVerdict(
+  const { aiVerdict: templateAiVerdict, aiTone } = generateSassyPreliminaryVerdict(
     title,
     priceTwd,
     reason,
     input.category
   );
+  const cfAiVerdict = await fetchCloudflareAiVerdict(title, priceTwd, reason);
+  const aiVerdict = cfAiVerdict ?? templateAiVerdict;
 
   const payload = {
     ownerId: input.ownerId,
