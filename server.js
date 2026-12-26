@@ -819,13 +819,6 @@ function applyLocalizedMeta(html, { bcp47, dir, ogLocale, pageTitle, pageDesc, c
 }
 
 app.get('*', async (req, res) => {
-  // The app only lives at "/". Unknown paths must be a real 404, not a copy of the homepage.
-  if (req.path !== '/') {
-    return res
-      .status(404)
-      .type('text/html; charset=utf-8')
-      .send('<!doctype html><html lang="zh-Hant-TW"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>找不到頁面｜消費法庭 Spend Court</title></head><body style="font-family:sans-serif;text-align:center;padding:64px 20px"><h1>找不到這頁</h1><p><a href="/">回消費法庭首頁</a></p></body></html>');
-  }
   const origin = getSiteOrigin(req);
   const cleanPath = (req.path || '/').replace(/\/+$/, '') || '/';
 
