@@ -336,9 +336,9 @@ export const App: React.FC = () => {
       console.error('Same-origin plaza snapshot fallback failed:', snapErr);
     }
 
-    setFeedError(lang === 'zh-TW' ? '廣場資料連線較慢，請點下方按鈕重新整理。' : 'Feed connection slow. Tap Retry.');
+    setFeedError(t('emptyFeedDesc'));
     setLoadingFeed(false);
-  }, [requestLimit, lang]);
+  }, [requestLimit, t]);
 
   useEffect(() => {
     realtimeReceivedRef.current = false;

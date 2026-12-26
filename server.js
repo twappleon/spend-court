@@ -5,6 +5,13 @@ import { fileURLToPath } from 'node:url';
 import { GoogleAuth } from 'google-auth-library';
 import { seedComedyPackIfNeeded } from './seedComedyPack.js';
 import { GUIDES } from './guides.js';
+import {
+  SSR_LOCALES,
+  SLUG_TO_LOCALE,
+  resolveLocaleFromQuery,
+  getCanonicalForLocale,
+  buildHreflangLinks,
+} from './ssrLocales.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -191,7 +198,45 @@ function formatMoneySimple(price, currency) {
   return `${sym}${num.toLocaleString('zh-TW')}`;
 }
 
-function buildSsrHtml(origin, snapshot, focusedCase) {
+function isSeedCase(r) {
+  return (
+    !r ||
+    String(r.id || '').startsWith('seed_') ||
+    String(r.ownerId || '').startsWith('seed_') ||
+    String(r.ownerId || '') === 'system_seed'
+  );
+}
+
+function buildSsrHtml(origin, snapshot, focusedCase, locale = SSR_LOCALES['zh-TW']) {
+  // For non-zh-TW languages, render 100% native-language semantic SSR HTML (zero Chinese mixing!)
+  if (locale && locale.code !== 'zh-TW') {
+    const locUrl = getCanonicalForLocale(origin, locale);
+    const featureLis = (locale.features || [])
+      .map((f) => `<li>${escapeHtml(f)}</li>`)
+      .join('');
+    const faqItems = (locale.faqs || [])
+      .map(([q, a]) => `<dt><strong>${escapeHtml(q)}</strong></dt><dd>${escapeHtml(a)}</dd>`)
+      .join('');
+    return `<main dir="${escapeHtml(locale.dir || 'ltr')}" style="max-width:720px;margin:0 auto;padding:24px;font-family:sans-serif;color:#18181B">
+    <header>
+      <h1>${escapeHtml(locale.h1)}</h1>
+      <p>${escapeHtml(locale.lead)}</p>
+      <p><a href="${escapeHtml(locUrl)}?action=create"><strong>${escapeHtml(locale.ctaCreate)}</strong></a> | <a href="${escapeHtml(locUrl)}?action=worktime"><strong>${escapeHtml(locale.ctaWorktime)}</strong></a></p>
+    </header>
+    <section>
+      <h2>${escapeHtml(locale.featuresHeading)}</h2>
+      <ul>${featureLis}</ul>
+    </section>
+    <section>
+      <h2>${escapeHtml(locale.faqHeading)}</h2>
+      <dl>${faqItems}</dl>
+    </section>
+    <footer>
+      <p><a href="${escapeHtml(locUrl)}">${escapeHtml(locUrl)}</a> | <a href="${escapeHtml(origin)}/privacy">Privacy</a> | <a href="${escapeHtml(origin)}/llms.txt">llms.txt</a> | <a href="${escapeHtml(origin)}/sitemap.xml">sitemap.xml</a></p>
+    </footer>
+  </main>`;
+  }
+
   const requests = Array.isArray(snapshot?.requests) ? snapshot.requests : [];
   const votes = Array.isArray(snapshot?.votes) ? snapshot.votes : [];
   const votesByReq = new Map();
@@ -206,7 +251,7 @@ function buildSsrHtml(origin, snapshot, focusedCase) {
     .map((r) => {
       const total = (Number(r.approveCount) || 0) + (Number(r.rejectCount) || 0);
       const approvePct = total > 0 ? Math.round(((Number(r.approveCount) || 0) / total) * 100) : 50;
-      const isSample = String(r.id || '').startsWith('seed_') || String(r.ownerId || '').startsWith('seed_');
+      const isSample = isSeedCase(r);
       const reqVotes = (votesByReq.get(r.id) || []).filter((v) => v.comment).slice(0, 2);
       const commentsHtml = reqVotes
         .map(
@@ -270,7 +315,7 @@ function buildSsrHtml(origin, snapshot, focusedCase) {
       </dl>
     </section>
     <footer>
-      <p>官方網站：<a href="${escapeHtml(origin)}/">${escapeHtml(origin)}</a> ｜ <a href="${escapeHtml(origin)}/llms.txt">AI 摘要檔 (llms.txt)</a> ｜ <a href="${escapeHtml(origin)}/sitemap.xml">網站地圖</a></p>
+      <p>官方網站：<a href="${escapeHtml(origin)}/">${escapeHtml(origin)}</a> ｜ <a href="${escapeHtml(origin)}/en/">English</a> ｜ <a href="${escapeHtml(origin)}/ja/">日本語</a> ｜ <a href="${escapeHtml(origin)}/pt/">Português</a> ｜ <a href="${escapeHtml(origin)}/llms.txt">AI 摘要檔 (llms.txt)</a> ｜ <a href="${escapeHtml(origin)}/sitemap.xml">網站地圖</a></p>
     </footer>
   </main>`;
 }
@@ -285,26 +330,39 @@ app.get('/api/plaza-snapshot', async (_req, res) => {
   return res.json(payload);
 });
 
-const INDEXNOW_KEY = 'a7f3c9d2e4b841f09c5a2d8e6b1f4a3c';
-const PRIMARY_HOST = 'spend-court.cloud.run';
+const INDEXNOW_KEY = (process.env.INDEXNOW_KEY || 'a7f3c9d2e4b841f09c5a2d8e6b1f4a3c').trim();
+const EXTRA_INDEXNOW_KEYS = (process.env.EXTRA_INDEXNOW_KEYS || '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter((s) => /^[A-Za-z0-9-]{8,128}$/.test(s));
+const ALL_INDEXNOW_KEYS = Array.from(new Set([INDEXNOW_KEY, ...EXTRA_INDEXNOW_KEYS]));
+const PRIMARY_HOST = (process.env.PRIMARY_HOST || 'spend-court.cloud.run').trim();
 
-app.get(`/${INDEXNOW_KEY}.txt`, (_req, res) => {
-  res.type('text/plain; charset=utf-8');
-  res.setHeader('Cache-Control', 'public, max-age=86400');
-  res.send(INDEXNOW_KEY);
-});
+for (const key of ALL_INDEXNOW_KEYS) {
+  app.get(`/${key}.txt`, (_req, res) => {
+    res.type('text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.send(key);
+  });
+}
 
 async function submitUrlsToIndexNow() {
   try {
     const snapshot = await getCachedPlazaSnapshot();
-    const requests = Array.isArray(snapshot?.requests) ? snapshot.requests : [];
+    const realRequests = (Array.isArray(snapshot?.requests) ? snapshot.requests : []).filter(
+      (r) => r && r.id && !isSeedCase(r)
+    );
+    const primaryLangUrls = ['en', 'ja', 'ko', 'zh-cn', 'es', 'pt', 'fr', 'de'].map(
+      (slug) => `https://${PRIMARY_HOST}/${slug}/`
+    );
     const urlList = [
       `https://${PRIMARY_HOST}/`,
+      ...primaryLangUrls,
+      `https://${PRIMARY_HOST}/privacy`,
       `https://${PRIMARY_HOST}/llms.txt`,
       `https://${PRIMARY_HOST}/llms-full.txt`,
       ...GUIDES.map((g) => `https://${PRIMARY_HOST}/guide/${g.slug}`),
-      ...requests
-        .filter((r) => r && r.id)
+      ...realRequests
         .slice(0, 20)
         .map((r) => `https://${PRIMARY_HOST}/?case=${encodeURIComponent(r.id)}`),
     ];
@@ -375,6 +433,7 @@ User-agent: DuckAssistBot
 Allow: /
 
 Sitemap: ${origin}/sitemap.xml
+# IndexNow Key: ${origin}/${INDEXNOW_KEY}.txt
 # AI Knowledge Summary: ${origin}/llms.txt
 # Extended AI Context: ${origin}/llms-full.txt
 `);
@@ -497,15 +556,41 @@ ${caseLines || '目前尚無公開案件快照。'}
 `);
 });
 
-// Dynamic XML sitemap including Homepage, llms.txt, and every live public case URL
+// Dynamic XML sitemap: clean indexable URLs only (zero seed_* demo cases!), with 22-language xhtml:link hreflang
 app.get('/sitemap.xml', async (req, res) => {
   const origin = getSiteOrigin(req);
   const today = new Date().toISOString().split('T')[0];
   const snapshot = await getCachedPlazaSnapshot();
-  const requests = Array.isArray(snapshot?.requests) ? snapshot.requests : [];
+  const realRequests = (Array.isArray(snapshot?.requests) ? snapshot.requests : []).filter(
+    (r) => r && r.id && !isSeedCase(r)
+  );
 
-  const caseUrls = requests
-    .filter((r) => r && r.id)
+  const allLocaleEntries = Object.values(SSR_LOCALES);
+  const xhtmlLinks = [
+    ...allLocaleEntries.flatMap((loc) =>
+      loc.hreflangs.map(
+        (hl) =>
+          `    <xhtml:link rel="alternate" hreflang="${hl}" href="${escapeHtml(getCanonicalForLocale(origin, loc))}" />`
+      )
+    ),
+    `    <xhtml:link rel="alternate" hreflang="x-default" href="${escapeHtml(origin)}/en/" />`,
+  ].join('\n');
+
+  const localeUrls = allLocaleEntries
+    .map((loc) => {
+      const locHref = getCanonicalForLocale(origin, loc);
+      const priority = loc.code === 'zh-TW' || loc.code === 'en' ? '1.0' : '0.85';
+      return `  <url>
+    <loc>${escapeHtml(locHref)}</loc>
+    <lastmod>${today}</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>${priority}</priority>
+${xhtmlLinks}
+  </url>`;
+    })
+    .join('\n');
+
+  const caseUrls = realRequests
     .map((r) => {
       const modDate = r.createdAt
         ? new Date(Number(r.createdAt)).toISOString().split('T')[0]
@@ -522,12 +607,14 @@ app.get('/sitemap.xml', async (req, res) => {
   res.type('application/xml; charset=utf-8');
   res.setHeader('Cache-Control', 'public, max-age=600');
   res.send(`<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+${localeUrls}
+${GUIDES.map((g)=>`  <url><loc>${escapeHtml(origin)}/guide/${g.slug}</loc><lastmod>${today}</lastmod><changefreq>weekly</changefreq><priority>0.9</priority></url>`).join('\n')}
   <url>
-    <loc>${escapeHtml(origin)}/</loc>
+    <loc>${escapeHtml(origin)}/privacy</loc>
     <lastmod>${today}</lastmod>
-    <changefreq>hourly</changefreq>
-    <priority>1.0</priority>
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
   </url>
   <url>
     <loc>${escapeHtml(origin)}/llms.txt</loc>
@@ -535,7 +622,6 @@ app.get('/sitemap.xml', async (req, res) => {
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
-${GUIDES.map((g)=>`  <url><loc>${escapeHtml(origin)}/guide/${g.slug}</loc><lastmod>${today}</lastmod><changefreq>weekly</changefreq><priority>0.9</priority></url>`).join('\n')}
 ${caseUrls}
 </urlset>
 `);
@@ -686,16 +772,101 @@ function getIndexHtml() {
   return cachedHtml;
 }
 
+function applyLocalizedMeta(html, { bcp47, dir, ogLocale, pageTitle, pageDesc, canonicalUrl }) {
+  return html
+    .replace(/<html\s+lang="[^"]*"(?:\s+dir="[^"]*")?>/, `<html lang="${escapeHtml(bcp47)}" dir="${escapeHtml(dir || 'ltr')}">`)
+    .replace(/<title>[\s\S]*?<\/title>/, `<title>${escapeHtml(pageTitle)}</title>`)
+    .replace(
+      /<meta\s+name="title"\s+content="[^"]*"\s*\/>/,
+      `<meta name="title" content="${escapeHtml(pageTitle)}" />`
+    )
+    .replace(
+      /<meta\s+name="description"\s+content="[^"]*"\s*\/>/,
+      `<meta name="description" content="${escapeHtml(pageDesc)}" />`
+    )
+    .replace(
+      /<link\s+rel="canonical"\s+href="[^"]*"\s*\/>/,
+      `<link rel="canonical" href="${escapeHtml(canonicalUrl)}" />`
+    )
+    .replace(
+      /<meta\s+property="og:locale"\s+content="[^"]*"\s*\/>/,
+      `<meta property="og:locale" content="${escapeHtml(ogLocale)}" />`
+    )
+    .replace(
+      /<meta\s+property="og:url"\s+content="[^"]*"\s*\/>/,
+      `<meta property="og:url" content="${escapeHtml(canonicalUrl)}" />`
+    )
+    .replace(
+      /<meta\s+property="og:title"\s+content="[^"]*"\s*\/>/,
+      `<meta property="og:title" content="${escapeHtml(pageTitle)}" />`
+    )
+    .replace(
+      /<meta\s+property="og:description"\s+content="[^"]*"\s*\/>/,
+      `<meta property="og:description" content="${escapeHtml(pageDesc)}" />`
+    )
+    .replace(
+      /<meta\s+name="twitter:url"\s+content="[^"]*"\s*\/>/,
+      `<meta name="twitter:url" content="${escapeHtml(canonicalUrl)}" />`
+    )
+    .replace(
+      /<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/>/,
+      `<meta name="twitter:title" content="${escapeHtml(pageTitle)}" />`
+    )
+    .replace(
+      /<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/>/,
+      `<meta name="twitter:description" content="${escapeHtml(pageDesc)}" />`
+    );
+}
+
 app.get('*', async (req, res) => {
   const origin = getSiteOrigin(req);
+  const cleanPath = (req.path || '/').replace(/\/+$/, '') || '/';
+
+  // Strict route allowlist: only "/" and clean 22-language landing paths ("/en/", "/ja/", "/pt/", etc.)
+  // Any unknown path (including unrecognized *.txt / *.xml / *.json / random slugs) returns true HTTP 404 (no Soft 404!)
+  let pathLocale = null;
+  if (cleanPath !== '/') {
+    const segs = cleanPath.slice(1).split('/');
+    if (segs.length === 1 && SLUG_TO_LOCALE.has(segs[0].toLowerCase())) {
+      pathLocale = SLUG_TO_LOCALE.get(segs[0].toLowerCase());
+      // Canonicalize "/en" -> "/en/" (and "/zh-tw" -> "/") with 301 while preserving query string
+      const targetPath = pathLocale.slug ? `/${pathLocale.slug}/` : '/';
+      if (req.path !== targetPath) {
+        const qs = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : '';
+        return res.redirect(301, `${targetPath}${qs}`);
+      }
+    } else {
+      res.status(404);
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+      res.setHeader('Cache-Control', 'no-cache');
+      if (/\.(txt|xml|json|js|css|map|png|jpg|svg|ico|webp|zip)$/i.test(req.path)) {
+        return res.type('text/plain; charset=utf-8').send('404 Not Found');
+      }
+      return res
+        .type('text/html; charset=utf-8')
+        .send(
+          `<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="robots" content="noindex"><title>404 Not Found — Spend Court</title></head><body style="max-width:560px;margin:64px auto;padding:24px;font-family:sans-serif;color:#18181B"><h1>404 — Page Not Found</h1><p>This page does not exist on Spend Court.</p><p><a href="${escapeHtml(origin)}/">← Back to Spend Court (繁體中文)</a> | <a href="${escapeHtml(origin)}/en/">English</a></p></body></html>`
+        );
+    }
+  }
+
+  // Resolve active SSR locale: explicit clean path (/en/) > explicit ?lang= query > default zh-TW on /
+  const queryLocale = resolveLocaleFromQuery(
+    typeof req.query.lang === 'string' ? req.query.lang : ''
+  );
+  const activeLocale = pathLocale || queryLocale || SSR_LOCALES['zh-TW'];
+
   const snapshot = await getCachedPlazaSnapshot();
   const caseId = typeof req.query.case === 'string' ? req.query.case.trim() : '';
   const focusedCase = caseId
     ? (snapshot.requests || []).find((r) => r.id === caseId) || null
     : null;
 
-  let html = getIndexHtml().replaceAll('__SITE_ORIGIN__', origin);
-  let canonicalUrl = `${origin}/`;
+  let html = getIndexHtml()
+    .replaceAll('__SITE_ORIGIN__', origin)
+    .replace('<!--__HREFLANG_LINKS__-->', buildHreflangLinks(origin));
+
+  let canonicalUrl = getCanonicalForLocale(origin, activeLocale);
   let dynamicCaseLd = '';
 
   if (focusedCase) {
@@ -704,44 +875,14 @@ app.get('*', async (req, res) => {
     const pageTitle = `【開庭公審】${focusedCase.title}（${moneyStr}）該不該買？｜消費法庭 Spend Court`;
     const pageDesc = `購買理由：「${String(focusedCase.reason || '').slice(0, 90)}」目前准買 ${Number(focusedCase.approveCount) || 0} 票／冷靜駁回 ${Number(focusedCase.rejectCount) || 0} 票，快來消費法庭幫他蓋章判決或擲筊問天意！`;
 
-    html = html
-      .replace(/<title>[\s\S]*?<\/title>/, `<title>${escapeHtml(pageTitle)}</title>`)
-      .replace(
-        /<meta\s+name="title"\s+content="[^"]*"\s*\/>/,
-        `<meta name="title" content="${escapeHtml(pageTitle)}" />`
-      )
-      .replace(
-        /<meta\s+name="description"\s+content="[^"]*"\s*\/>/,
-        `<meta name="description" content="${escapeHtml(pageDesc)}" />`
-      )
-      .replace(
-        /<link\s+rel="canonical"\s+href="[^"]*"\s*\/>/,
-        `<link rel="canonical" href="${escapeHtml(canonicalUrl)}" />`
-      )
-      .replace(
-        /<meta\s+property="og:url"\s+content="[^"]*"\s*\/>/,
-        `<meta property="og:url" content="${escapeHtml(canonicalUrl)}" />`
-      )
-      .replace(
-        /<meta\s+property="og:title"\s+content="[^"]*"\s*\/>/,
-        `<meta property="og:title" content="${escapeHtml(pageTitle)}" />`
-      )
-      .replace(
-        /<meta\s+property="og:description"\s+content="[^"]*"\s*\/>/,
-        `<meta property="og:description" content="${escapeHtml(pageDesc)}" />`
-      )
-      .replace(
-        /<meta\s+name="twitter:url"\s+content="[^"]*"\s*\/>/,
-        `<meta name="twitter:url" content="${escapeHtml(canonicalUrl)}" />`
-      )
-      .replace(
-        /<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/>/,
-        `<meta name="twitter:title" content="${escapeHtml(pageTitle)}" />`
-      )
-      .replace(
-        /<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/>/,
-        `<meta name="twitter:description" content="${escapeHtml(pageDesc)}" />`
-      );
+    html = applyLocalizedMeta(html, {
+      bcp47: 'zh-Hant-TW',
+      dir: 'ltr',
+      ogLocale: 'zh_TW',
+      pageTitle,
+      pageDesc,
+      canonicalUrl,
+    });
 
     const caseVotes = (snapshot.votes || []).filter((v) => v.requestId === focusedCase.id && v.comment);
     const discussionSchema = {
@@ -776,12 +917,21 @@ app.get('*', async (req, res) => {
       })),
     };
     dynamicCaseLd = `<script type="application/ld+json">${safeJsonLd(discussionSchema)}</script>`;
+  } else {
+    html = applyLocalizedMeta(html, {
+      bcp47: activeLocale.bcp47,
+      dir: activeLocale.dir,
+      ogLocale: activeLocale.ogLocale,
+      pageTitle: activeLocale.title,
+      pageDesc: activeLocale.desc,
+      canonicalUrl,
+    });
   }
 
   html = html
     .replace('<!--__HEAD_RUNTIME_EXTRAS__-->', buildRuntimeHeadExtras(false))
     .replace('<!--__DYNAMIC_CASE_JSONLD__-->', dynamicCaseLd)
-    .replace('<!--__SSR_PRERENDER__-->', buildSsrHtml(origin, snapshot, focusedCase));
+    .replace('<!--__SSR_PRERENDER__-->', buildSsrHtml(origin, snapshot, focusedCase, activeLocale));
 
   res.setHeader('Link', `<${canonicalUrl}>; rel="canonical"`);
   res.setHeader('Cache-Control', 'no-cache');

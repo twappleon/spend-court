@@ -37,7 +37,18 @@ export function mapBrowserTagToLang(rawTag: string | undefined | null): LangCode
 
 export function detectSystemLanguage(): LangCode {
   if (typeof window !== 'undefined') {
-    // Allow URL override for testing/sharing (?lang=ja)
+    // 1. Clean language path prefix (/en/, /ja/, /pt/, /zh-cn/, etc.)
+    try {
+      const seg = window.location.pathname.replace(/^\/+|\/+$/g, '').split('/')[0];
+      if (seg) {
+        const mappedPath = mapBrowserTagToLang(seg);
+        if (mappedPath) return mappedPath;
+      }
+    } catch {
+      // ignore
+    }
+
+    // 2. Allow URL query override for testing/sharing (?lang=ja)
     try {
       const qsLang = new URLSearchParams(window.location.search).get('lang');
       const mappedQs = mapBrowserTagToLang(qsLang);
