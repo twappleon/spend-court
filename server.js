@@ -499,7 +499,7 @@ app.get('/llms-full.txt', async (req, res) => {
   const caseLines = requests
     .slice(0, 15)
     .map((r) => {
-      const isSample = String(r.id || '').startsWith('seed_') || String(r.ownerId || '').startsWith('seed_');
+      const isSample = isSampleCase(r);
       const topComments = (votesByReq.get(r.id) || [])
         .filter((v) => v.comment)
         .slice(0, 2)
@@ -819,6 +819,13 @@ function applyLocalizedMeta(html, { bcp47, dir, ogLocale, pageTitle, pageDesc, c
 }
 
 app.get('*', async (req, res) => {
+  // The app only lives at "/". Unknown paths must be a real 404, not a copy of the homepage.
+  if (req.path !== '/') {
+    return res
+      .status(404)
+      .type('text/html; charset=utf-8')
+      .send('<!doctype html><html lang="zh-Hant-TW"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>找不到頁面｜消費法庭 Spend Court</title></head><body style="font-family:sans-serif;text-align:center;padding:64px 20px"><h1>找不到這頁</h1><p><a href="/">回消費法庭首頁</a></p></body></html>');
+  }
   const origin = getSiteOrigin(req);
   const cleanPath = (req.path || '/').replace(/\/+$/, '') || '/';
 
@@ -916,7 +923,14 @@ app.get('*', async (req, res) => {
         author: { '@type': 'Person', name: v.voterAlias || '匿名判官' },
       })),
     };
-    dynamicCaseLd = `<script type="application/ld+json">${safeJsonLd(discussionSchema)}</script>`;
+    if (isSeedCase(focusedCase)) {
+      html = html.replace(
+        /<meta\s+name="(robots|googlebot)"\s+content="[^"]*"\s*\/>/g,
+        '<meta name="$1" content="noindex, follow" />'
+      );
+    } else {
+      dynamicCaseLd = `<script type="application/ld+json">${safeJsonLd(discussionSchema)}</script>`;
+    }
   } else {
     html = applyLocalizedMeta(html, {
       bcp47: activeLocale.bcp47,
