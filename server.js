@@ -191,6 +191,11 @@ function formatMoneySimple(price, currency) {
   return `${sym}${num.toLocaleString('zh-TW')}`;
 }
 
+// Built-in sample cases: visible to visitors, but never offered to search engines as real discussions
+function isSampleCase(r) {
+  return String(r?.id || '').startsWith('seed_') || String(r?.ownerId || '').startsWith('seed_');
+}
+
 function buildSsrHtml(origin, snapshot, focusedCase) {
   const requests = Array.isArray(snapshot?.requests) ? snapshot.requests : [];
   const votes = Array.isArray(snapshot?.votes) ? snapshot.votes : [];
@@ -206,7 +211,7 @@ function buildSsrHtml(origin, snapshot, focusedCase) {
     .map((r) => {
       const total = (Number(r.approveCount) || 0) + (Number(r.rejectCount) || 0);
       const approvePct = total > 0 ? Math.round(((Number(r.approveCount) || 0) / total) * 100) : 50;
-      const isSample = String(r.id || '').startsWith('seed_') || String(r.ownerId || '').startsWith('seed_');
+      const isSample = isSampleCase(r);
       const reqVotes = (votesByReq.get(r.id) || []).filter((v) => v.comment).slice(0, 2);
       const commentsHtml = reqVotes
         .map(
@@ -304,7 +309,7 @@ async function submitUrlsToIndexNow() {
       `https://${PRIMARY_HOST}/llms-full.txt`,
       ...GUIDES.map((g) => `https://${PRIMARY_HOST}/guide/${g.slug}`),
       ...requests
-        .filter((r) => r && r.id)
+        .filter((r) => r && r.id && !isSampleCase(r))
         .slice(0, 20)
         .map((r) => `https://${PRIMARY_HOST}/?case=${encodeURIComponent(r.id)}`),
     ];
@@ -440,7 +445,7 @@ app.get('/llms-full.txt', async (req, res) => {
   const caseLines = requests
     .slice(0, 15)
     .map((r) => {
-      const isSample = String(r.id || '').startsWith('seed_') || String(r.ownerId || '').startsWith('seed_');
+      const isSample = isSampleCase(r);
       const topComments = (votesByReq.get(r.id) || [])
         .filter((v) => v.comment)
         .slice(0, 2)
@@ -505,7 +510,7 @@ app.get('/sitemap.xml', async (req, res) => {
   const requests = Array.isArray(snapshot?.requests) ? snapshot.requests : [];
 
   const caseUrls = requests
-    .filter((r) => r && r.id)
+    .filter((r) => r && r.id && !isSampleCase(r))
     .map((r) => {
       const modDate = r.createdAt
         ? new Date(Number(r.createdAt)).toISOString().split('T')[0]
@@ -687,6 +692,13 @@ function getIndexHtml() {
 }
 
 app.get('*', async (req, res) => {
+  // The app only lives at "/". Unknown paths must be a real 404, not a copy of the homepage.
+  if (req.path !== '/') {
+    return res
+      .status(404)
+      .type('text/html; charset=utf-8')
+      .send('<!doctype html><html lang="zh-Hant-TW"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>找不到頁面｜消費法庭 Spend Court</title></head><body style="font-family:sans-serif;text-align:center;padding:64px 20px"><h1>找不到這頁</h1><p><a href="/">回消費法庭首頁</a></p></body></html>');
+  }
   const origin = getSiteOrigin(req);
   const snapshot = await getCachedPlazaSnapshot();
   const caseId = typeof req.query.case === 'string' ? req.query.case.trim() : '';
@@ -775,7 +787,9 @@ app.get('*', async (req, res) => {
         author: { '@type': 'Person', name: v.voterAlias || '匿名判官' },
       })),
     };
-    dynamicCaseLd = `<script type="application/ld+json">${safeJsonLd(discussionSchema)}</script>`;
+    if (isSampleCase(focusedCase)) {
+      html = html.replace(/<meta\s+name="(robots|googlebot)"\s+content="[^"]*"\s*\/>/g, '<meta name="$1" content="noindex, follow" />');
+    } else dynamicCaseLd = `<script type="application/ld+json">${safeJsonLd(discussionSchema)}</script>`;
   }
 
   html = html
