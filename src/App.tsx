@@ -1294,6 +1294,30 @@ export const App: React.FC = () => {
               ))}
             </div>
 
+            <a
+              href="https://chrome.google.com/webstore/detail/aogfcfmkpieccfmfcpcegmbcnjahokoi"
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => trackEvent('click_chrome_extension', { target: 'chrome_web_store' })}
+              className="block rounded-2xl bg-[#E8F0FE] hover:bg-[#D2E3FC] border-2 border-[#18181B] px-3.5 py-2.5 transition-colors"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-xs font-black text-[#18181B]">
+                    {lang === 'zh-TW'
+                      ? '🧊 免費 Chrome 擴充：衝動購物抑制器'
+                      : '🧊 Free Chrome Extension: Impulse Shopping Inhibitor'}
+                  </div>
+                  <p className="text-[11px] font-medium text-[#174EA6] mt-0.5 leading-snug">
+                    {lang === 'zh-TW'
+                      ? '結帳前先跳 5 秒冷靜盾、把價格換算成工時，還能一鍵送消費法庭開庭。免費安裝 →'
+                      : 'A 5-second cooling shield at checkout, prices converted to work hours, one click to send it to Spend Court. Install free →'}
+                  </p>
+                </div>
+                <ExternalLink className="w-3.5 h-3.5 text-[#18181B] shrink-0 mt-0.5" />
+              </div>
+            </a>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <a
                 href={getSisterSiteUrl('footer_card')}

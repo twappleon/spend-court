@@ -590,3 +590,24 @@ function wrapText(
   }
   if (line) ctx.fillText(line, x, y);
 }
+
+// 呼叫 server 端 /api/ai-verdict（Cloudflare Workers AI，失敗/無憑證時 server 回 template fallback）
+// 只有 source === 'cloudflare-workers-ai' 才採用；回傳 null 時呼叫端改用 rule-based 模板，不阻斷建案
+export async function fetchCloudflareAiVerdict(item: string, priceTwd: number, reason: string): Promise<string | null> {
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 6000);
+    const resp = await fetch('/api/ai-verdict', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ item, priceTwd, reason }),
+      signal: ctrl.signal,
+    });
+    clearTimeout(timer);
+    if (!resp.ok) return null;
+    const data = (await resp.json()) as { source?: string; verdict?: string };
+    return data?.source === 'cloudflare-workers-ai' && data.verdict ? data.verdict.slice(0, 240) : null;
+  } catch {
+    return null;
+  }
+}
