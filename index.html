@@ -79,6 +79,7 @@
             "alternateName": ["消費法庭", "敗家法庭", "Spend Court", "錢包判官網頁版"],
             "url": "__SITE_ORIGIN__/",
             "sameAs": [
+              "https://chromewebstore.google.com/detail/aogfcfmkpieccfmfcpcegmbcnjahokoi",
               "https://github.com/twappleon/spend-court",
               "https://regretradar.org/"
             ],
@@ -95,8 +96,11 @@
             "name": "消費法庭 Spend Court",
             "alternateName": ["敗家法庭 Spend Court", "買不買開庭公審陪審團"],
             "url": "__SITE_ORIGIN__/",
-            "inLanguage": "zh-Hant-TW",
-            "relatedLink": ["https://regretradar.org/"],
+            "inLanguage": ["zh-Hant-TW", "en", "ja", "ko", "zh-Hans", "es", "pt-BR", "fr", "de"],
+            "relatedLink": [
+              "https://chromewebstore.google.com/detail/aogfcfmkpieccfmfcpcegmbcnjahokoi",
+              "https://regretradar.org/"
+            ],
             "publisher": { "@id": "__SITE_ORIGIN__/#organization" }
           },
           {
@@ -105,6 +109,10 @@
             "name": "消費法庭 Spend Court",
             "alternateName": ["消費法庭", "Spend Court", "台灣版錢包判官", "防衝動消費神器"],
             "url": "__SITE_ORIGIN__/",
+            "sameAs": [
+              "https://chromewebstore.google.com/detail/aogfcfmkpieccfmfcpcegmbcnjahokoi",
+              "https://github.com/twappleon/spend-court"
+            ],
             "applicationCategory": "FinanceApplication",
             "applicationSubCategory": "Personal Finance & Anti-Impulse Shopping Community",
             "operatingSystem": "Web, iOS, Android, macOS, Windows",
@@ -114,8 +122,8 @@
             "image": "__SITE_ORIGIN__/og-cover.png",
             "screenshot": "__SITE_ORIGIN__/og-cover.png",
             "publisher": { "@id": "__SITE_ORIGIN__/#organization" },
-            "description": "專為台灣與華語族群打造的免費防衝動消費社群網頁 App。上傳商品金額與理由，讓陌生陪審團或私密親友群限時投票通過或駁回，內建珍奶與工時物價換算、毒舌初審、立體動畫擲筊問天意、月底乞丐超人模擬器、極速盲審與蓋章判決書海報。",
-            "keywords": "消費法庭, Spend Court, 衝動消費, 省錢神器, 買不買投票, 購物冷靜期, 錢包判官網頁版, 擲筊問天意, 乞丐超人模擬器, 親友審批群, 判決書產生器",
+            "description": "專為台灣與全球使用者打造的免費防衝動消費社群網頁 App（支援 22 國語言）。上傳商品金額與理由，讓陌生陪審團或私密親友群限時投票通過或駁回，內建珍奶與工時物價換算、毒舌初審、立體動畫擲筊問天意、月底乞丐超人模擬器、極速盲審、蓋章判決書海報與官方 Chrome 擴充功能。",
+            "keywords": "消費法庭, Spend Court, 衝動消費, 省錢神器, 買不買投票, 購物冷靜期, 錢包判官網頁版, 擲筊問天意, 乞丐超人模擬器, 親友審批群, 判決書產生器, Chrome 擴充功能",
             "offers": {
               "@type": "Offer",
               "price": "0",
@@ -123,7 +131,8 @@
               "availability": "https://schema.org/InStock"
             },
             "featureList": [
-              "公開廣場限時投票審批購買申請（支援 NT$ / HK$ / ¥ / US$ / JP¥）",
+              "公開廣場限時投票審批購買申請（支援 22 國語言與 NT$ / HK$ / ¥ / US$ / JP¥）",
+              "官方 Chrome 線上應用程式商店「衝動購物抑制器」擴充功能（工時換算＋5 秒結帳冷靜盾＋購物冷凍庫）",
               "判官一言神吐槽與高解析度蓋章判決書海報下載分享",
               "珍奶、牛肉麵與工時物價換算器及毒舌初審預告",
               "立體動畫擲筊問天意、紅印章結果與 8% 百年立筊神蹟彩蛋",
@@ -133,6 +142,28 @@
               "判官晉升頭銜系統與累積守護金額戰績統計",
               "完整 PWA 安裝與即時開庭推播通知"
             ]
+          },
+          {
+            "@type": "SoftwareApplication",
+            "@id": "__SITE_ORIGIN__/#chrome-extension",
+            "name": "衝動購物抑制器 · 消費法庭 Spend Court",
+            "alternateName": ["Spend Court Impulse Shopping Inhibitor", "PauseBuy Spend Court Chrome Extension"],
+            "applicationCategory": "BrowserApplication",
+            "operatingSystem": "Chrome, Edge, Brave (Chromium)",
+            "softwareVersion": "2.0.0",
+            "url": "https://chromewebstore.google.com/detail/aogfcfmkpieccfmfcpcegmbcnjahokoi",
+            "installUrl": "https://chromewebstore.google.com/detail/aogfcfmkpieccfmfcpcegmbcnjahokoi",
+            "downloadUrl": "https://chromewebstore.google.com/detail/aogfcfmkpieccfmfcpcegmbcnjahokoi",
+            "isAccessibleForFree": true,
+            "image": "__SITE_ORIGIN__/icons/icon-512.png",
+            "description": "免費 Chrome 擴充功能：逛蝦皮、momo、PChome、Amazon 時自動把商品價格換算成你的真實上班工時，內建結帳 5 秒冷靜盾、購物冷凍庫到期通知與一鍵送消費法庭公審，100% 本機處理零追蹤。",
+            "publisher": { "@id": "__SITE_ORIGIN__/#organization" },
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "TWD",
+              "availability": "https://schema.org/InStock"
+            }
           },
           {
             "@type": "HowTo",
