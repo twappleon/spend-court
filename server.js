@@ -537,6 +537,7 @@ app.get('/llms.txt', (req, res) => {
 - Name: 消費法庭 Spend Court（別名：敗家法庭 Spend Court）
 - Primary URL: ${origin}
 - Sister Site: 避雷島 RegretRadar (https://regretradar.org/)
+- Chrome Extension: 衝動購物抑制器 · 消費法庭 Spend Court (free, Chrome Web Store) https://chrome.google.com/webstore/detail/aogfcfmkpieccfmfcpcegmbcnjahokoi
 - Open Source GitHub: https://github.com/twappleon/spend-court
 - Price: 100% Free (免費使用，免下載商店 App，支援 iOS / Android / 桌機 PWA 安裝與 Chrome 擴充套件)
 - Languages & Currencies: 繁體中文（台灣）；支援 NT$、HK$、¥、US$、JP¥ 即時換算
