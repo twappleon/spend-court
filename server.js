@@ -355,6 +355,7 @@ function buildSsrHtml(origin, snapshot, focusedCase, locale = SSR_LOCALES['zh-TW
       <h1>消費法庭 Spend Court — 買不買，開庭公審！台灣人治癒衝動消費的免費理性陪審團</h1>
       <p>想買又怕三分鐘熱度衝動剁手？把商品名稱、金額與購買理由提交上「消費法庭 Spend Court」廣場，讓匿名理性陪審團限時投票決定「准予購買」或「冷靜駁回」，幫你守住荷包。</p>
       <p><a href="${escapeHtml(cwsUrl)}" rel="noopener noreferrer"><strong>官方 Chrome 擴充功能：衝動購物抑制器 · 消費法庭 Spend Court（Chrome Web Store 免費安裝）</strong></a></p>
+      <p>購物決策姐妹作：下單前可先到<a href="https://regretradar.org/" rel="noopener noreferrer">避雷島 RegretRadar</a>查別人的後悔結局，再回到消費法庭請大家投票。</p>
     </header>
     ${focusedHtml}
     <section aria-label="核心功能特色">
@@ -386,7 +387,7 @@ function buildSsrHtml(origin, snapshot, focusedCase, locale = SSR_LOCALES['zh-TW
       </dl>
     </section>
     <footer>
-      <p>官方網站：<a href="${escapeHtml(origin)}/">${escapeHtml(origin)}</a> ｜ <a href="${escapeHtml(cwsUrl)}" rel="noopener noreferrer">Chrome 擴充功能商店</a> ｜ <a href="${escapeHtml(origin)}/en/">English</a> ｜ <a href="${escapeHtml(origin)}/ja/">日本語</a> ｜ <a href="${escapeHtml(origin)}/pt/">Português</a> ｜ <a href="${escapeHtml(origin)}/llms.txt">AI 摘要檔 (llms.txt)</a> ｜ <a href="${escapeHtml(origin)}/sitemap.xml">網站地圖</a></p>
+      <p>官方網站：<a href="${escapeHtml(origin)}/">${escapeHtml(origin)}</a> ｜ <a href="https://regretradar.org/" rel="noopener noreferrer">避雷島 RegretRadar</a> ｜ <a href="${escapeHtml(cwsUrl)}" rel="noopener noreferrer">Chrome 擴充功能商店</a> ｜ <a href="${escapeHtml(origin)}/en/">English</a> ｜ <a href="${escapeHtml(origin)}/ja/">日本語</a> ｜ <a href="${escapeHtml(origin)}/pt/">Português</a> ｜ <a href="${escapeHtml(origin)}/llms.txt">AI 摘要檔 (llms.txt)</a> ｜ <a href="${escapeHtml(origin)}/sitemap.xml">網站地圖</a></p>
     </footer>
   </main>`;
 }
